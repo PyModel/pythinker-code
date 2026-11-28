@@ -32,7 +32,7 @@ import { IAgentLoopService } from '@pymodel/agent-core-v2/agent/loop/loop';
 import { IAgentPromptChannel } from '@pymodel/agent-core-v2/agent/loop/promptChannel';
 import { IAgentPermissionModeService } from '@pymodel/agent-core-v2/agent/permissionMode/permissionMode';
 import { IAgentCommandService } from '@pymodel/agent-core-v2/agent/command/agentCommand';
-import { IAgentRuntimeBindingService } from '@pymodel/agent-core-v2/agent/runtimeBinding/runtimeBinding';
+import { IAgentEnvironmentBindingService } from '@pymodel/agent-core-v2/agent/environmentBinding/environmentBinding';
 import { IAgentContextMemoryService } from '@pymodel/agent-core-v2/agent/contextMemory/contextMemory';
 import { ISessionTokenCountingService } from '@pymodel/agent-core-v2/session/tokenCounting/sessionTokenCounting';
 import { ISessionActivityView } from '@pymodel/agent-core-v2/session/sessionActivity/sessionActivity';
@@ -70,7 +70,7 @@ export const serviceTokens: Readonly<Record<string, ServiceIdentifier<unknown>>>
   agentLoopService: IAgentLoopService,
   agentPermissionModeService: IAgentPermissionModeService,
   agentCommandService: IAgentCommandService,
-  agentRuntimeBindingService: IAgentRuntimeBindingService,
+  agentEnvironmentBindingService: IAgentEnvironmentBindingService,
   agentContextMemoryService: IAgentContextMemoryService,
   agentTokenCountingService: ISessionTokenCountingService,
   sessionActivityView: ISessionActivityView,

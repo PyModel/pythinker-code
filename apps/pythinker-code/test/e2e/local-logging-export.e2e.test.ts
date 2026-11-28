@@ -7,7 +7,7 @@ import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { registerExportCommand } from '#/cli/sub/export';
-import { createPythinkerCodeHostIdentity } from '#/cli/version';
+import { createPythinkerCodeHostIdentity } from '#/cli/host-identity';
 import { createPythinkerHarness } from '@pymodel/pythinker-code-sdk';
 
 const GLOBAL_LOG = 'logs/global/pythinker-code.log';

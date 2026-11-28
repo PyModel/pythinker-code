@@ -16,6 +16,7 @@ import {
   ISessionManager,
   ICapabilityService,
   IPluginService,
+  IEnvironmentService,
   IWorkspaceService,
   PluginChanged,
   logSeed,
@@ -30,6 +31,7 @@ import {
   createPythinkerDefaultHeaders,
   type PythinkerHostIdentity,
 } from '@pymodel/pythinker-code-oauth';
+import { RemoteEnvironmentProviderFactory } from '@pymodel/agent-core-v2/remote';
 import { createAsyncApiDocument } from './protocol/asyncapi';
 import Fastify, { type FastifyInstance } from 'fastify';
 
@@ -222,6 +224,11 @@ export async function startServer(opts: ServerStartOptions): Promise<RunningServ
     },
     [...logSeed(logging), ...(opts.seeds ?? [])],
   );
+  const remoteEnvironmentProvider = await core.accessor.get(IEnvironmentService).addProvider(
+    new RemoteEnvironmentProviderFactory({
+      clientVersion: serverVersion,
+    }),
+  );
 
   let telemetry: ServerTelemetry = {};
   if (opts.telemetry === true) {
@@ -336,6 +343,7 @@ export async function startServer(opts: ServerStartOptions): Promise<RunningServ
       await core.accessor.get(ISessionIndexMirror).drain();
       await core.accessor.get(IMcpOAuthService).shutdown();
       const appendLogStore = core.accessor.get(IAppendLogStore);
+      await remoteEnvironmentProvider.dispose();
       core.dispose();
       await appendLogStore.drainRetirements();
       await drainSessionIndexMirror();

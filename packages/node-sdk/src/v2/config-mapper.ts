@@ -44,6 +44,7 @@ const PYTHINKER_CONFIG_DOMAINS = [
   'image',
   'modelCatalog',
   'experimental',
+  'environments',
   'telemetry',
   'disableFeedbackSurvey',
 ] as const;

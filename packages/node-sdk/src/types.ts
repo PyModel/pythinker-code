@@ -3,6 +3,8 @@ import type {
   ExportSessionManifest,
   ShellEnvironment,
 } from '@pymodel/agent-core-v2/app/sessionExport/sessionExport';
+import type { EnvironmentStatus as SessionEnvironmentStatus } from '@pymodel/agent-core-v2/environment/environment';
+import type { RemoteEnvironmentEntry } from '@pymodel/agent-core-v2/remote/declaration/remoteEnvironmentDeclaration';
 import type { PythinkerHostIdentity, OAuthRefreshOutcome } from '@pymodel/pythinker-code-oauth';
 import type { ContentPart } from '@pymodel/kosong';
 
@@ -25,10 +27,33 @@ export type {
 
 export type Unsubscribe = () => void;
 
-export interface AgentRuntimeBinding {
-  readonly workspaceId: string;
-  readonly runtimeId: string;
+export interface AgentEnvironmentBinding {
+  readonly environmentId: string;
+  readonly cwd?: string;
 }
+
+export type { EnvironmentStatus as SessionEnvironmentStatus } from '@pymodel/agent-core-v2/environment/environment';
+
+export type SessionEnvironmentType = 'local' | 'ssh' | 'docker' | 'command';
+
+export interface SessionEnvironmentInfo {
+  readonly environmentId: string;
+  readonly type: SessionEnvironmentType;
+  readonly status: SessionEnvironmentStatus;
+  readonly connectError?: string;
+}
+
+export interface SessionEnvironmentState extends AgentEnvironmentBinding {
+  readonly type: SessionEnvironmentType;
+  readonly status: SessionEnvironmentStatus;
+  readonly connectError?: string;
+}
+
+export interface SessionEnvironmentsInfo {
+  readonly environments: readonly SessionEnvironmentInfo[];
+}
+
+export type { RemoteEnvironmentEntry };
 
 export type { CapabilityStatus } from '@pymodel/agent-core-v2/app/capability/types';
 
@@ -61,6 +86,7 @@ export type {
 export type {
   BackgroundConfig,
   ConfigDiagnostics,
+  EnvironmentsConfig,
   PythinkerConfig,
   PythinkerConfigPatch,
   LoopControl,
@@ -170,6 +196,12 @@ export interface WorkspaceTrustInfo {
   readonly instructionSources: WorkspaceTrustInstructionSources;
 }
 
+export interface WorkspaceTrustInfoOptions {
+  readonly additionalDirs?: readonly string[];
+  readonly environmentId?: string;
+  readonly environmentCwd?: string;
+}
+
 /**
  * File-suggestion query against a workspace root, no session required. Only
  * meaningful on the agent-core-v2 engine; the v1 engine has no equivalent
@@ -178,6 +210,8 @@ export interface WorkspaceTrustInfo {
 export interface SuggestFilesInput {
   readonly query: string;
   readonly limit?: number;
+  /** Complete against this live session's working directory, on the environment the session runs on. */
+  readonly sessionId?: string;
 }
 
 export interface SuggestFilesItem {
@@ -236,7 +270,18 @@ export interface PythinkerHarnessOptions {
   readonly uiCapabilities?: readonly HostUiCapability[];
   readonly telemetry?: TelemetryClient | undefined;
   readonly onOAuthRefresh?: ((outcome: OAuthRefreshOutcome) => void) | undefined;
+  /**
+   * Opt into the interactive SSH password retry. `askpassCommand` must
+   * re-enter a process whose entry runs `runSshAskpass` from the
+   * `./ssh-askpass` subpath when `isSshAskpassEnvironment()` holds.
+   */
+  readonly sshPassword?: PythinkerSshPasswordOptions;
   readonly sessionStartedProperties?: TelemetryProperties;
+}
+
+export interface PythinkerSshPasswordOptions {
+  readonly prompt: (environmentId: string) => Promise<string | undefined>;
+  readonly askpassCommand: readonly [string, ...string[]];
 }
 
 export interface CreateSessionOptions {
@@ -267,6 +312,20 @@ export interface CreateSessionOptions {
    * interactive / SDK sessions.
    */
   readonly drainAgentTasksOnStop?: boolean;
+  /**
+   * Initial environment binding for the main agent. An id declared in
+   * `[environments]`, or one already registered in this process (a temporary
+   * `connect` environment). Omit to start on the local environment, or the
+   * configured default when one is set. A registered environment that is not
+   * declared requires `environmentCwd`.
+   */
+  readonly environmentId?: string;
+  /**
+   * Working directory on the target environment for the initial binding.
+   * For a declared environment, defaults to that entry's `defaultCwd`.
+   * Required when the id is registered in this process but not declared.
+   */
+  readonly environmentCwd?: string;
 }
 
 export interface RenameSessionInput {
@@ -395,7 +454,7 @@ export interface ReloadSessionOptions {
 export interface PlanInfo {
   readonly id: string;
   readonly content: string;
-  readonly path: string;
+  readonly path: string | null;
 }
 
 export type SessionPlan = PlanInfo | null;

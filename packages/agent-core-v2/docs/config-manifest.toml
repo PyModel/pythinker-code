@@ -8,15 +8,14 @@
 # commented "# field: type" lines describe the remaining schema fields.
 # Values resolve as: default -> config.toml -> env overlay -> memory.
 
-# Index (32 sections · 2 overlay(s))
-#   autoSessionTitle         src/session/sessionTitle/configSection.ts
+# Index (31 sections · 2 overlay(s))
 #   background               src/agent/task/configSection.ts
 #   builtinProductSkills     src/features/skill/catalog/configSection.ts
 #   cron                     src/features/cron/configSection.ts
 #   database                 src/persistence/configSection.ts
 #   defaultPermissionMode    src/agent/permissionMode/configSection.ts
 #   defaultPlanMode          src/features/plan/configSection.ts
-#   dynamic_workflow         src/features/dynamic_workflow/configSection.ts
+#   environments             src/remote/declaration/configSection.ts
 #   experimental             src/app/flag/flag.ts
 #   extraAgentDirs           src/workspace/workspaceAgentProfileLoader/configSection.ts
 #   extraSkillDirs           src/features/skill/catalog/configSection.ts
@@ -41,6 +40,7 @@
 #   tokenCounting            src/agent/tokenCounting/configSection.ts
 #   tools                    src/agent/toolPolicy/configSection.ts
 #   watch                    src/app/watch/configSection.ts
+#   workspace                src/workspace/workspaceTrust/configSection.ts
 #   (overlay) servicesCredentialEnvOverlay  src/app/auth/configSection.ts
 #   (overlay) pythinkerModelEnvOverlay  src/app/kosongConfig/envOverlay.ts
 
@@ -117,6 +117,7 @@ manual_tick = false
 #   hooks: stripEnv
 #   env:
 #     base <- PYTHINKER_CODE_PERSISTENCE_MINIDB_READMODEL (custom parse)
+#     global_search <- PYTHINKER_CODE_GLOBAL_SEARCH (custom parse)
 #     search <- PYTHINKER_CODE_SEARCH_WORKER (custom parse)
 #     search_sync_session_cap <- PYTHINKER_CODE_SEARCH_SYNC_SESSION_CAP (custom parse)
 #     search_sync_debounce_ms <- PYTHINKER_CODE_SEARCH_SYNC_DEBOUNCE_MS (custom parse)
@@ -124,6 +125,7 @@ manual_tick = false
 
 [database]
 # base: boolean
+# global_search: boolean
 # search: boolean
 # search_sync_session_cap: integer
 # search_sync_debounce_ms: integer
@@ -145,16 +147,13 @@ manual_tick = false
 default_plan_mode = false
 
 # ##########################################################################
-# dynamic_workflow
-#   owner: src/features/dynamic_workflow/configSection.ts
+# environments
+#   owner: src/remote/declaration/configSection.ts
 #   scope: core
-#   hooks: stripEnv
-#   env:
-#     timeout_ms <- PYTHINKER_CODE_DYNAMIC_WORKFLOW_TIMEOUT_MS (custom parse)
 # ##########################################################################
 
-[dynamic_workflow]
-timeout_ms = 7200000
+[environments]
+# default: string
 
 # ##########################################################################
 # experimental
@@ -532,3 +531,12 @@ strategy = "measured+estimated"
 
 [watch]
 # enabled: boolean
+
+# ##########################################################################
+# workspace
+#   owner: src/workspace/workspaceTrust/configSection.ts
+#   scope: core
+# ##########################################################################
+
+[workspace]
+require_trust = true

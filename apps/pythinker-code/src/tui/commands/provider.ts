@@ -15,7 +15,7 @@ import {
   type ThinkingEffort,
 } from '@pymodel/pythinker-code-sdk';
 
-import { createPythinkerCodeUserAgent } from '#/cli/version';
+import { createPythinkerCodeUserAgent } from '#/cli/host-identity';
 import { fetchCatalogOrBuiltIn } from '#/utils/catalog-fetch';
 import { refreshPythinkerRegion } from '#/utils/region';
 import { ChoicePickerComponent } from '../components/dialogs/choice-picker';

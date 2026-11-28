@@ -1,5 +1,6 @@
+import type { PythinkerHarnessEnvironmentOptions } from '#/pythinker-harness';
 export { PythinkerHarness } from '#/pythinker-harness';
-export type { PythinkerHarnessRuntimeOptions } from '#/pythinker-harness';
+export type { PythinkerHarnessEnvironmentOptions, PythinkerHarnessRuntimeOptions } from '#/pythinker-harness';
 export { Session } from '#/session';
 export { PythinkerAuthFacade } from '#/auth';
 export {

@@ -1,9 +1,9 @@
 import type { Message, ToolDescription, ContentPart } from '#/llm/message';
 import { providerImagePolicy } from '#/llm/protocol/kit/media';
 import { requestIdFromHeader } from '#/llm/protocol/kit/http';
-import type { Decoder } from '#/llm/protocol/protocol';
+import type { Decoder, LlmErrorDiagnosticsInput } from '#/llm/protocol/protocol';
 import type { LlmModelSpec, ThinkingRequestOptions } from '#/llm/request';
-import type { LlmRemoteErrorMessage } from '#/llm/response';
+import { llmStatusErrorMessage, type LlmRemoteErrorMessage } from '#/llm/response';
 import {
   anthropicProtocol,
   CONTEXT_MANAGEMENT_BETA,
@@ -136,8 +136,16 @@ function withPythinkerErrors(base: { readonly decodeError: (error: unknown) => L
   return (error: unknown) => classifyPythinkerQuotaError(error) ?? base.decodeError(error);
 }
 
+function diagnosePythinkerError({ error, headers }: LlmErrorDiagnosticsInput) {
+  const currentHeaders = headers ?? llmStatusErrorMessage(error)?.headers ?? undefined;
+  const requestId =
+    currentHeaders === undefined ? undefined : requestIdFromHeader('x-trace-id')(currentHeaders);
+  return requestId === undefined ? {} : { requestId };
+}
+
 export const pythinkerOpenAIProtocol = openAIProtocol.with((base) => ({
   requestId: requestIdFromHeader('x-trace-id'),
+  diagnoseError: diagnosePythinkerError,
   legality: {
     ...openAIModelLegality,
     fillMaxOutputTokens: fillPythinkerMaxOutputTokens,
@@ -175,6 +183,7 @@ export const pythinkerOpenAIProtocol = openAIProtocol.with((base) => ({
 
 export const pythinkerAnthropicProtocol = anthropicProtocol.with((base) => ({
   requestId: requestIdFromHeader('x-trace-id'),
+  diagnoseError: diagnosePythinkerError,
   thinking: (thinking) =>
     thinking === undefined
       ? undefined
@@ -191,6 +200,7 @@ export const pythinkerAnthropicProtocol = anthropicProtocol.with((base) => ({
 
 export const pythinkerResponsesProtocol = openAIResponsesProtocol.with((base) => ({
   requestId: requestIdFromHeader('x-trace-id'),
+  diagnoseError: diagnosePythinkerError,
   legality: {
     ...openAIResponsesModelLegality,
     fillMaxOutputTokens: fillPythinkerMaxOutputTokens,

@@ -28,11 +28,8 @@ import { getDataDir } from '#/utils/paths';
 import { generateRemoteControlQr } from '#/utils/remote-control-qr';
 
 import { initializeServerTelemetry } from '../../telemetry';
-import {
-  createPythinkerCodeHostIdentity,
-  getHostPackageRoot,
-  getVersion,
-} from '../../version';
+import { createPythinkerCodeHostIdentity } from '../../host-identity';
+import { getHostPackageRoot, getVersion } from '../../version';
 import {
   accessUrlLines,
   browserOpenOrigin,

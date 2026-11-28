@@ -50,6 +50,8 @@ pythinker --session abc123
 pythinker --session
 ```
 
+When a session is being restored, the TUI shows progress while it attempts the session's recorded environment connection.
+
 ::: warning
 `--continue` and `--session` are mutually exclusive.
 :::
@@ -58,7 +60,7 @@ pythinker --session
 
 You can manage sessions without leaving the terminal. The following slash commands are available only when the agent is idle:
 
-- **`/new`** (alias `/clear`): switch to a new session, discarding the current context.
+- **`/new`** (alias `/clear`): switch to a new session in the current environment, discarding the conversation. The environment and its working directory stay; only the context is cleared.
 - **`/sessions`** (alias `/resume`): browse and resume a previous session. Press `Ctrl-X` on a row to delete that session; the picker asks for confirmation and stays open until the deletion finishes. Deleting the session you are in closes it and starts a fresh one.
 - **`/fork`**: fork the current session (see below).
 - **`/title <text>`** (alias `/rename`): set a session title for easier identification; without arguments, displays the current title.

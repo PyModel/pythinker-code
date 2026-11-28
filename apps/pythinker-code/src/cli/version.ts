@@ -1,15 +1,13 @@
 /**
- * Pythinker Code version helpers.
+ * Pythinker Code version and package location.
  *
- * `getVersion` reads the host CLI's `package.json#version`.
+ * Kept free of workspace imports so the process entry's light paths
+ * (`cli/exec-server.ts`) can resolve the version without pulling in the SDK
+ * module graph; the product identity built on top lives in `host-identity.ts`.
  */
 
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-
-import { createPythinkerUserAgent, PYTHINKER_CODE_PLATFORM, type PythinkerHostIdentity } from '@pymodel/pythinker-code-oauth';
-
-import { CLI_USER_AGENT_PRODUCT } from '#/constant/app';
 
 import { PYTHINKER_BUILD_INFO } from './build-info';
 
@@ -45,20 +43,4 @@ export function getVersion(): string {
     version: string;
   };
   return pkg.version;
-}
-
-export function createPythinkerCodeHostIdentity(version = getVersion()): PythinkerHostIdentity {
-  return {
-    productName: CLI_USER_AGENT_PRODUCT,
-    version,
-    platform: PYTHINKER_CODE_PLATFORM,
-  };
-}
-
-/**
- * Product User-Agent (`pythinker-code-cli/<version>`) for ad-hoc outbound fetches
- * that don't go through the provider pipeline (registry / catalog imports).
- */
-export function createPythinkerCodeUserAgent(version = getVersion()): string {
-  return createPythinkerUserAgent(createPythinkerCodeHostIdentity(version));
 }

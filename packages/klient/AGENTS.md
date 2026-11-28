@@ -68,8 +68,8 @@ adapts the engine's `IFileService` streams in both directions.
   cross-workspace conflicts.
 - `pnpm --filter @pymodel/klient typecheck` / `pnpm smoke` (in-process
   smoke over the memory transport; see `examples/smoke.ts`).
-- `pnpm --filter @pymodel/klient smoke:boundary` — ModelRequester boundary
-  probe: pings every model configured in the real `~/.pythinker-code/config.toml`
+- `pnpm --filter @pymodel/klient smoke:boundary` — core requester boundary
+  probe: direct-generates every model configured in the real `~/.pythinker-code/config.toml`
   through the in-process engine, then drives deterministic failure modes
   against a local stub to show which errors the ChatProvider layer wraps and
   which the requester owns (see `examples/model-requester-boundary.ts`).

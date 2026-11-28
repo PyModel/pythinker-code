@@ -227,12 +227,14 @@ Plugin hooks run only while the plugin is enabled. Each hook uses the plugin roo
 
 Plugins have a limited loading scope:
 
-- Installing a plugin does not run its scripts, hooks, commands, or tool runtimes
-- Zip extraction rejects absolute paths, parent-directory traversal, and symbolic-link escapes
-- Component, executable, working-directory, and repository-subdirectory paths must remain inside the plugin root
-- Hook and MCP declarations must pass their configuration schemas before activation
-- MCP servers from enabled plugins start after `/reload` or in a new session and can be disabled individually from `/plugins`
-- Broken manifests, unsupported components, unsafe paths, and rejected placeholders appear in `/plugins info <id>` diagnostics and do not affect other sessions
+## Security Model
+
+Plugins have a limited loading scope. The following operations do not occur during installation or session startup:
+
+- Command-type plugin tools and legacy tool environments are not executed
+- All paths must remain within the plugin root directory after symbolic link resolution
+- MCP servers of enabled plugins start after `/reload` or in new sessions and can be disabled at any time from `/plugins`
+- Broken manifests or unsafe paths appear in `/plugins info <id>` diagnostics and do not affect other sessions
 
 ## Next steps
 

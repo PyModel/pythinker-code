@@ -33,7 +33,7 @@ import {
 } from '@pymodel/pythinker-code-sdk';
 import type { Command } from 'commander';
 
-import { createPythinkerCodeHostIdentity, createPythinkerCodeUserAgent } from '#/cli/version';
+import { createPythinkerCodeHostIdentity, createPythinkerCodeUserAgent } from '#/cli/host-identity';
 import { fetchCatalogOrBuiltIn } from '#/utils/catalog-fetch';
 
 interface WritableLike {
