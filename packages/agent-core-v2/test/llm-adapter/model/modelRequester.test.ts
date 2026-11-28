@@ -565,7 +565,7 @@ describe('buildStreamTiming', () => {
   });
 });
 
-describe('ModelRequesterImpl OpenCode session header', () => {
+describe('OpenCode session header', () => {
   async function headersFor(
     baseUrl: string,
     cacheKey: string | undefined,
@@ -573,13 +573,10 @@ describe('ModelRequesterImpl OpenCode session header', () => {
   ) {
     const requester = new FakeLlmRequester();
     requester.handler = (_i, emit) => textStream(emit);
-    const impl = new ModelRequesterImpl(modelWith(undefined), {
-      resolve: () => ({
-        requester,
-        protocol: 'openai',
-        model: { ...BASE_LLM_MODEL, baseUrl, defaultHeaders },
-      }),
-    });
+    const impl = modelEventRequester(
+      { ...modelWith(undefined), baseUrl, headers: defaultHeaders ?? {} },
+      requester,
+    );
     await collect(impl.request(INPUT, undefined, { cacheKey }));
     return requester.calls[0]!.config.model.defaultHeaders;
   }

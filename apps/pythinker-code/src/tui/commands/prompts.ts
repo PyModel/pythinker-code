@@ -46,7 +46,7 @@ import {
   type AuthenticationMethod,
   type PlatformSelectorProvider,
 } from '../components/dialogs/platform-selector';
-import { createPythinkerCodeUserAgent } from '#/cli/version';
+import { createPythinkerCodeUserAgent } from '#/cli/host-identity';
 import { fetchCatalogOrBuiltIn } from '#/utils/catalog-fetch';
 import { formatErrorMessage } from '#/tui/utils/event-payload';
 import type { SlashCommandHost } from './dispatch';

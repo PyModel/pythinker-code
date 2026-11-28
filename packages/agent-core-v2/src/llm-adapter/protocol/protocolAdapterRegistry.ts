@@ -30,6 +30,7 @@ import { thinkingMetadataOf, type ModelThinkingMetadata } from '#human/llm-reque
 
 import { UNKNOWN_CAPABILITY, toLlmCapability, type ModelCapability } from '../contract/capability';
 import type { Model } from '../model/catalog';
+import { opencodeSessionHeaders } from '../model/opencode-session';
 import type { InitializedLlmRequester, ModelRequestParams } from '../model/generate';
 import { getProviderDefinition } from '../provider/provider-definition';
 
@@ -214,10 +215,11 @@ export class ProtocolAdapterRegistry implements IProtocolAdapterRegistry {
         };
       }
     }
+    const headers = mergeHeaders(route.defaultHeaders?.({ model: connection }), connection.defaultHeaders);
     const endpoint: LlmEndpoint = {
       ...base.endpoint,
       baseUrl: connection.baseUrl,
-      headers: mergeHeaders(route.defaultHeaders?.({ model: connection }), connection.defaultHeaders),
+      headers: mergeHeaders(headers, opencodeSessionHeaders(connection.baseUrl, params?.cacheKey, headers)),
       credentials: {
         resolve: async () => {
           const credential = await model.credentialProvider?.resolve();

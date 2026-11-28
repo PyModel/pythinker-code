@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { IEventBus } from '#/app/event/eventBus';
 import { IModelService } from '#/llm-adapter/model/model';
-import { IAgentLLMRequesterService } from '#/agent/llmRequester/llmRequester';
+import { IAgentLoopService } from '#/agent/loop/loop';
 import { IAgentProfileService } from '#/agent/profile/profile';
 import { ModelFallbackSwitched, WarningIssued } from '#/agent/profile/profileOps';
 
@@ -51,7 +51,7 @@ describe('turn-start model fallback', () => {
   });
 
   function requestTurn(turnId: number): Promise<unknown> {
-    return ctx.get(IAgentLLMRequesterService).request({ source: { type: 'turn', turnId, step: 1 } });
+    return ctx.get(IAgentLoopService).requester.request({ source: { type: 'turn', turnId, step: 1 } });
   }
 
   function captureSwitches(): ModelFallbackSwitched[] {

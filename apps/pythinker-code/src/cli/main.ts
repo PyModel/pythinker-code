@@ -290,8 +290,8 @@ function bootstrap(): void {
         process.exit(1);
       });
     },
-    (targetVersion, manual, intent, channel) => {
-      void runUpdateDownloadCommand(targetVersion, manual, intent, channel).then(
+    (targetVersion, manual) => {
+      void runUpdateDownloadCommand(targetVersion, manual).then(
         (code) => {
           process.exit(code);
         },

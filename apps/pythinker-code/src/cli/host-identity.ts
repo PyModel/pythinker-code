@@ -2,9 +2,9 @@
  * Pythinker Code host identity and product User-Agent.
  */
 
-import { createPythinkerUserAgent, type PythinkerHostIdentity } from '@pymodel/pythinker-code-oauth';
+import { createPythinkerUserAgent, PYTHINKER_CODE_PLATFORM, type PythinkerHostIdentity } from '@pymodel/pythinker-code-oauth';
 
-import { CLI_MSH_PLATFORM, CLI_USER_AGENT_PRODUCT } from '#/constant/app';
+import { CLI_USER_AGENT_PRODUCT } from '#/constant/app';
 
 import { getVersion } from './version';
 
@@ -12,7 +12,7 @@ export function createPythinkerCodeHostIdentity(version = getVersion()): Pythink
   return {
     productName: CLI_USER_AGENT_PRODUCT,
     version,
-    platform: CLI_MSH_PLATFORM,
+    platform: PYTHINKER_CODE_PLATFORM,
   };
 }
 

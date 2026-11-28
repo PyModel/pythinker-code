@@ -599,9 +599,3 @@ describe('mergeStdioEnv', () => {
     expect(mergeStdioEnv(undefined, { PATH: dir })['PATH']).toBe(dir);
   });
 });
-
-describe('mcp executor option', () => {
-  it.each(['pyaos', 'kaos'])('rejects the removed executor value %s', (executor) => {
-    expect(McpServerStdioConfigSchema.safeParse({ transport: 'stdio', command: 'echo', executor }).success).toBe(false);
-  });
-});

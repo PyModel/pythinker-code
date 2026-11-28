@@ -431,7 +431,7 @@ describe('applyCustomRegistryProvider', () => {
   });
 
   it('maps limit.output onto the model alias maxOutputSize', () => {
-    const config: ManagedPythinkerConfigShape = { providers: {} };
+    const config: PythinkerConfigShape = { providers: {} };
 
     applyCustomRegistryProvider(
       config,
@@ -588,7 +588,7 @@ describe('applyCustomRegistryProvider', () => {
   });
 
   it('drops a stale maxOutputSize when a refresh no longer declares limit.output', () => {
-    const config: ManagedPythinkerConfigShape = {
+    const config: PythinkerConfigShape = {
       providers: {},
       models: {
         'registry_chat-completions/gpt-5.5': {
