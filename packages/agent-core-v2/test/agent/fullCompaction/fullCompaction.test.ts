@@ -4319,7 +4319,7 @@ describe('FullCompaction cache probe', () => {
 });
 
 describe('FullCompaction pre-shrink', () => {
-  const PRE_SHRINK_WINDOW = 40_000;
+  const PRE_SHRINK_WINDOW = 30_000;
   const PRE_SHRINK_CAPABILITIES = {
     ...CATALOGUED_MODEL_CAPABILITIES,
     max_context_tokens: PRE_SHRINK_WINDOW,

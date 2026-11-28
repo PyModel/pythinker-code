@@ -136,7 +136,7 @@ describe('rg-unavailable guidance', () => {
 
         expect(result.isError).toBe(true);
         expect(outputOf(result)).toBe(
-          'ripgrep (rg) is not available and the automatic bootstrap failed.\n' +
+          'ripgrep (rg) is not available.\n' +
             '\n' +
             'Error: boom\n' +
             '\n' +

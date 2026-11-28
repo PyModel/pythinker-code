@@ -13,7 +13,7 @@ import {
   StdioMcpClient,
   type StdioMcpClientOptions,
 } from '#/mcpCore/client-stdio';
-import type { McpServerStdioConfig } from '#/mcpCore/config-schema';
+import { McpServerStdioConfigSchema, type McpServerStdioConfig } from '#/mcpCore/config-schema';
 import { HostProcessService } from '#/os/backends/node-local/hostProcessService';
 import type { IHostProcessService } from '#/os/interface/hostProcess';
 import { IEnvironmentService, type EnvironmentResolver } from '#/app/environment/environment';
@@ -146,13 +146,6 @@ function isPostCloseTransportError(error: unknown): boolean {
 }
 
 describe('StdioMcpClient', () => {
-  it('rejects a removed executor value instead of silently running on local', async () => {
-    const client = createClient({ transport: 'stdio', command: process.execPath, executor: 'pyaos' });
-    await expect(client.connect()).rejects.toThrowError(
-      expect.objectContaining({ code: 'not_implemented' }),
-    );
-  });
-
   it('accepts executor local for backward compatibility', async () => {
     const client = createClient({ transport: 'stdio', command: process.execPath, args: [stdioFixture], executor: 'local' });
     try {
@@ -597,5 +590,11 @@ describe('mergeStdioEnv', () => {
     const dir = mkdtempSync(join(tmpdir(), 'pythinker-mcp-env-'));
     await rm(dir, { recursive: true, force: true });
     expect(mergeStdioEnv(undefined, { PATH: dir })['PATH']).toBe(dir);
+  });
+});
+
+describe('mcp executor option', () => {
+  it.each(['pyaos', 'kaos'])('rejects the removed executor value %s', (executor) => {
+    expect(McpServerStdioConfigSchema.safeParse({ transport: 'stdio', command: 'echo', executor }).success).toBe(false);
   });
 });

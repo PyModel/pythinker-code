@@ -177,7 +177,7 @@ export class AgentTaskPersistence {
     if (chunk.length === 0) return;
     await this.serializeOutput(taskId, async () => {
       const scope = this.taskOutputScope(taskId);
-      const previousSize = this.outputSizes.get(taskId) ?? (await this.bytes.read(scope, OUTPUT_LOG_KEY))?.byteLength ?? 0;
+      const previousSize = this.outputSizes.get(taskId) ?? (await this.bytes.size(scope, OUTPUT_LOG_KEY)) ?? 0;
       const data = textEncoder.encode(chunk);
       await this.bytes.append(scope, OUTPUT_LOG_KEY, data);
       const size = previousSize + data.byteLength;
@@ -225,19 +225,61 @@ export class AgentTaskPersistence {
     maxPreviewBytes: number,
   ): Promise<AgentTaskStoredOutputSnapshot | undefined> {
     return this.serializeOutput(taskId, async () => {
-      const output = await this.readTaskOutputData(taskId);
-      if (output === undefined) return undefined;
-      const previewLimit = Math.max(0, Math.trunc(maxPreviewBytes));
-      const previewBytes = Math.min(previewLimit, output.data.byteLength);
-      const previewOffset = output.data.byteLength - previewBytes;
-      return {
-        outputPath: await this.outputPathFor(taskId, output),
-        outputSizeBytes: output.data.byteLength,
-        previewBytes,
-        truncated: previewOffset > 0,
-        preview: textDecoder.decode(output.data.subarray(previewOffset)),
-      };
+      const limit = Math.max(0, Math.trunc(maxPreviewBytes));
+      if (this.spillTarget?.() !== undefined) {
+        const output = await this.readTaskOutputData(taskId);
+        if (output === undefined) return undefined;
+        const preview = utf8TailPreview(output.data, limit);
+        return {
+          outputPath: await this.outputPathFor(taskId, output),
+          outputSizeBytes: output.data.byteLength,
+          previewBytes: preview.bytes,
+          truncated: output.data.byteLength > preview.bytes,
+          preview: preview.text,
+        };
+      }
+      return this.readStoredTailSnapshot(taskId, limit);
     });
+  }
+
+  private async readStoredTailSnapshot(
+    taskId: string,
+    limit: number,
+  ): Promise<AgentTaskStoredOutputSnapshot | undefined> {
+    let root = this.primaryRoot();
+    let outputSizeBytes = await this.bytes.size(this.taskOutputScope(taskId, root), OUTPUT_LOG_KEY);
+    if (outputSizeBytes === undefined) {
+      const fallbackRoot = this.fallbackRoot;
+      if (fallbackRoot === undefined) return undefined;
+      root = fallbackRoot;
+      outputSizeBytes = await this.bytes.size(this.taskOutputScope(taskId, root), OUTPUT_LOG_KEY);
+      if (outputSizeBytes === undefined) return undefined;
+    }
+
+    const previewLimit = Math.min(outputSizeBytes, limit);
+    const data = new Uint8Array(previewLimit);
+    let offset = 0;
+    if (previewLimit > 0) {
+      const start = outputSizeBytes - previewLimit;
+      for await (const chunk of this.bytes.readStream(
+        this.taskOutputScope(taskId, root),
+        OUTPUT_LOG_KEY,
+        { start, end: outputSizeBytes - 1 },
+      )) {
+        const slice = chunk.subarray(0, previewLimit - offset);
+        data.set(slice, offset);
+        offset += slice.byteLength;
+        if (offset === previewLimit) break;
+      }
+    }
+    const preview = utf8TailPreview(data.subarray(0, offset), previewLimit);
+    return {
+      outputPath: this.taskOutputFileAt(taskId, root),
+      outputSizeBytes,
+      previewBytes: preview.bytes,
+      truncated: outputSizeBytes > preview.bytes,
+      preview: preview.text,
+    };
   }
 
   async listTasks(): Promise<readonly PersistedTask[]> {

@@ -2171,8 +2171,6 @@ describe('PythinkerTUI message flow', () => {
     vi.spyOn(driver.state.ui, 'requestRender').mockImplementation(() => {});
     vi.spyOn(driver.state.terminal, 'setProgress').mockImplementation(() => {});
     driver.persistInputHistory = vi.fn(async () => {});
-    vi.spyOn(driver as unknown as { loadBanner: () => Promise<void> }, 'loadBanner')
-      .mockResolvedValue(undefined);
 
     await driver.initMainTui();
     const query = '@cold-start-needle';
