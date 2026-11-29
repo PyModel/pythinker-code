@@ -63,6 +63,14 @@ describe('fileLaunch', () => {
       expect(cmd.args).toEqual(['/select,"C:\\some dir\\sub"']);
     });
 
+    it('opens a file through explorer.exe, never through cmd.exe', () => {
+      const cmd = openFileCommandFor('C:\\work\\a&calc.exe&b.txt', undefined, {}, 'win32');
+      expect(cmd.command).toBe('explorer.exe');
+      expect(cmd.args).toEqual(['"C:\\work\\a&calc.exe&b.txt"']);
+      expect(cmd.windowsVerbatimArguments).toBe(true);
+      expect(cmd.shell).toBeUndefined();
+    });
+
     it('paths without spaces keep the same quoting', () => {
       const cmd = revealFileCommandFor('C:\\proj\\file.txt', 'win32');
       expect(cmd.args).toEqual(['/select,"C:\\proj\\file.txt"']);
