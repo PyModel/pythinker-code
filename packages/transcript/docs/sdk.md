@@ -1,6 +1,6 @@
 # Transcript SDK
 
-This document describes the **current implementation** of the transcript package's external contract. Readers are consumers of the transcript channel (the Pythinker Code app, pythinker-inspect, external REST/WS clients) and maintainers of the transcript package. The authoritative definition of the contract is the zod schema in `src/contract/schema.ts`; this document is its readable form. Where the two disagree, the schema wins and this document must be corrected. Contract changes must ship with a migration document (see section 8).
+This document describes the **current implementation** of the transcript package's external contract. Readers are consumers of the transcript channel (the Pythinker Code app, external REST/WS clients) and maintainers of the transcript package. The authoritative definition of the contract is the zod schema in `src/contract/schema.ts`; this document is its readable form. Where the two disagree, the schema wins and this document must be corrected. Contract changes must ship with a migration document (see section 8).
 
 ## 1. Positioning and layers
 
@@ -366,7 +366,7 @@ Durable record types consumed by the cold fold: `turn.prompt`, `turn.ended`, `tu
 3. **A transcript contract change must ship with a migration document**: any addition, removal, or change to entity fields, op types, frame shapes, REST responses, or grade semantics needs a new `NNNN-<kebab-title>.md` under `docs/migrations/`, numbered sequentially. A migration document must contain five sections:
    - **Summary of change**: one sentence on what changed and why.
    - **Old → new mapping**: a table of the field/enum/op correspondence (including where removed items went).
-   - **Impact on consumers**: what the Pythinker Code app / pythinker-inspect / klient / external clients each need to adapt.
+   - **Impact on consumers**: what the Pythinker Code app / klient / external clients each need to adapt.
    - **Wire compatibility**: the list of newly added record types; how old `wire.jsonl` files replay.
    - **Rollback**: how to roll back, and what old clients see after rollback.
 4. **Pure additions (a new op, a new optional field, a new enum value with a default handling path) only need a changeset**, not a migration document; migration documents are for removals, renames, and semantic changes.
