@@ -623,6 +623,19 @@ describe('AgentToolSelectService S0 baseline (gate closed)', () => {
     expect(h.sut.shapeHistory(messages)).toBe(messages);
   });
 
+  it('sends tools registered after the first request while the flag is off', async () => {
+    const h = createHarness();
+    registerBuiltin(h, new EchoTool());
+    await h.sut.prepareForRequest();
+    expect(h.sut.defaultTools(false).map((tool) => tool.name)).not.toContain(MCP_ALPHA);
+
+    registerMcp(h, new StubMcpTool(MCP_ALPHA));
+    await h.sut.prepareForRequest();
+
+    expect(h.sut.defaultTools(false).map((tool) => tool.name)).toContain(MCP_ALPHA);
+    expect(h.sut.defaultTools().map((tool) => tool.name)).toContain(MCP_ALPHA);
+  });
+
   it('shapeTools filters select_tools itself out of the view', () => {
     const h = createHarness();
     registerBuiltin(h, new EchoTool());

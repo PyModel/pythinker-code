@@ -314,7 +314,11 @@ export class AgentToolSelectService extends Service implements IAgentToolSelectS
   }
 
   private defaultToolsForDisclosure(disclosure: boolean): readonly Tool[] {
-    const entries = disclosure ? this.capableTools() : this.initialTools();
+    const entries = disclosure
+      ? this.capableTools()
+      : this.featureEnabled()
+        ? this.initialTools()
+        : this.liveTools('initial');
     return this.shapeToolsForDisclosure(entries, disclosure).map((tool) => ({
       name: tool.name,
       description: tool.description,

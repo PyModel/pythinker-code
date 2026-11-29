@@ -180,6 +180,7 @@ describe('wire.jsonl round-trip', () => {
         message: { role: 'user', content: [{ type: 'text', text: 'legacy machine mirror' }] },
         time: 1700000000007,
       },
+      { type: 'runtime.set_binding', kind: 'event', agentId: 'main', runtimeId: 'local', time: 1700000000008 },
       { type: 'compat.unknown.nope', foo: 1 },
     ];
     const unexpected: unknown[] = [];
