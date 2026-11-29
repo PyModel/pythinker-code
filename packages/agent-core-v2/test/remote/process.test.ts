@@ -405,7 +405,8 @@ describe('process protocol semantics', () => {
     const loopback = createInProcessLoopback();
     const raw = new RawClient(loopback);
     await raw.handshake();
-    const bigFile = join(tmpdir(), `remote-exec-fuse-${randomUUID()}`);
+    const bigDir = await mkdtemp(join(tmpdir(), 'remote-exec-fuse-'));
+    const bigFile = join(bigDir, 'big.txt');
     await writeFile(bigFile, 'A'.repeat(1024 * 1024));
     loopback.serverOutput.pause();
 
@@ -422,7 +423,7 @@ describe('process protocol semantics', () => {
     ]);
     expect(done).toBe('shutdown');
     expect(loopback.logs.some((line) => line.includes('fuse'))).toBe(true);
-    await rm(bigFile, { force: true });
+    await rm(bigDir, { recursive: true, force: true });
   });
 
   it('backpressures writes when the child stops reading stdin', async () => {
@@ -498,7 +499,8 @@ describe('shutdown of a process that is still starting', () => {
   it('kills a spawn that finishes after shutdown begins', async () => {
     const host = new HostProcessService();
     const manager = new ProcessManager(() => {}, host);
-    const script = join(tmpdir(), `remote-exec-starting-${process.pid}.mjs`);
+    const scriptDir = await mkdtemp(join(tmpdir(), 'remote-exec-starting-'));
+    const script = join(scriptDir, 'idle.mjs');
     await writeFile(script, 'setTimeout(() => {}, 30_000);\n');
     const child = await host.spawn(process.execPath, [script], { cwd: tmpdir(), detached: true });
     const pid = child.pid;
@@ -533,7 +535,7 @@ describe('shutdown of a process that is still starting', () => {
       if (isAlive(pid)) await child.kill('SIGKILL');
       await child.dispose();
       manager.dispose();
-      await rm(script, { force: true });
+      await rm(scriptDir, { recursive: true, force: true });
     }
   });
 });
