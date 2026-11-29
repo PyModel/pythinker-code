@@ -11,7 +11,7 @@ describe('fileLaunch', () => {
     it('passes a hostile path to the editor as one literal argument', () => {
       const cmd = openFileCommandFor(HOSTILE_POSIX_PATH, undefined, { EDITOR: 'printf %s' }, 'linux');
       expect(cmd.shell).toBe(true);
-      const result = spawnSync('/bin/sh', ['-c', cmd.command], { encoding: 'utf8' });
+      const result = spawnSync('/bin/sh', { input: cmd.command, encoding: 'utf8' });
       expect(result.status).toBe(0);
       expect(result.stdout).toBe(HOSTILE_POSIX_PATH);
     });
@@ -21,7 +21,7 @@ describe('fileLaunch', () => {
       expect(cmd.shell).toBe(true);
       const quoted = cmd.command.slice('code -g '.length);
       expect(cmd.command.startsWith('code -g ')).toBe(true);
-      const result = spawnSync('/bin/sh', ['-c', `printf %s ${quoted}`], { encoding: 'utf8' });
+      const result = spawnSync('/bin/sh', { input: `printf %s ${quoted}`, encoding: 'utf8' });
       expect(result.stdout).toBe(`${HOSTILE_POSIX_PATH}:12`);
     });
   });
