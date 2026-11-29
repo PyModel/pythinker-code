@@ -1,10 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { IEnvironmentService } from '@pymodel/agent-core-v2';
 import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 
-import { IModelCatalog, ISessionManager, IWorkspaceInstanceManager } from '@pymodel/agent-core-v2';
+import { IEnvironmentService, IModelCatalog, ISessionManager, IWorkspaceInstanceManager } from '@pymodel/agent-core-v2';
 import { HostFileSystem } from '@pymodel/agent-core-v2/os/backends/node-local/hostFsService';
 import { HostProcessService } from '@pymodel/agent-core-v2/os/backends/node-local/hostProcessService';
 import { FakeEnvironment } from '@pymodel/agent-core-v2/environment/fakeEnvironment';
@@ -197,8 +196,15 @@ describe('server-v2 /api/v1 fs routes', () => {
         headers: authHeaders(server as RunningServer),
       } as never);
       expect(await download.text()).toBe('remote');
-      const opened = await postFs<null>(session.data.id, 'reveal', { path: 'selected.txt' });
-      expect(opened.code).not.toBe(0);
+      for (const [action, body] of [
+        ['reveal', { path: 'selected.txt' }],
+        ['open', { path: 'selected.txt' }],
+        ['open-in', { path: 'selected.txt', app_id: 'vscode' }],
+      ] as const) {
+        const launched = await postFs<null>(session.data.id, action, body);
+        expect(launched.code).not.toBe(0);
+        expect(launched.msg).toContain(`${action} is unavailable on environment remote-session`);
+      }
     } finally {
       await provider.dispose();
       await rm(remote, { recursive: true, force: true });
