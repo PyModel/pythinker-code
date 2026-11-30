@@ -16,8 +16,6 @@ import {
 import { isOnboardingCompleted, resolveAppState, type AppState } from '../lib/appState';
 import { mergeWorkspaces } from '../lib/mergeWorkspaces';
 import { workspaceRootKey } from '../lib/rootKey';
-import { mergeSnapshotMessages } from '../lib/snapshotMessages';
-import { mergeSnapshotSubagents } from '../lib/taskMerge';
 import { createCoalescedAsyncRunner } from '../lib/snapshotSync';
 import {
   loadUnread,
@@ -49,6 +47,11 @@ import { useModelProviderState } from './client/useModelProviderState';
 import { useSideChat } from './client/useSideChat';
 import { useExpertTalkState } from './client/useExpertTalkState';
 import { createAuxiliaryTranscripts } from './auxiliaryTranscripts';
+import { createMainTranscriptPool, type MainTranscriptEntry } from './mainTranscripts';
+import { createMainTurnsProjector } from '../lib/mainTurnsProjector';
+import { echoedPromptIds, observeMainTranscript, type MainTranscriptEdgeState } from '../lib/mainTranscriptEdges';
+import { interactionToApproval, interactionToQuestion, mainTranscriptToMessages } from '../lib/mainTranscriptToTurns';
+import { transcriptTurnActive } from '../lib/transcriptToTurns';
 import {
   forgetLocalTurnState,
   SESSIONS_INITIAL_PAGE_SIZE,
@@ -89,10 +92,9 @@ import {
   type CompactionStatus,
   type PythinkerClientState,
 } from '../api/daemon/eventReducer';
-import { isPlaceholderSessionUsage, toAppEvent } from '../api/daemon/mappers';
+import { toAppEvent } from '../api/daemon/mappers';
 
 import { createMessagesToTurnsProjector } from './messagesToTurns';
-import { latestTodos } from './latestTodos';
 import { buildDynamicWorkflowGroups, countDynamicWorkflowMembers, dynamicWorkflowMembersByToolCall } from './dynamicWorkflowGroups';
 import type { DynamicWorkflowGroup, DynamicWorkflowMember } from './dynamicWorkflowGroups';
 import type {
@@ -130,7 +132,6 @@ const PLAN_MODE_STORAGE_KEY = STORAGE_KEYS.planMode;
 const PLAN_ARMED_STORAGE_KEY = STORAGE_KEYS.planArmed;
 const DYNAMIC_WORKFLOW_MODE_STORAGE_KEY = STORAGE_KEYS.dynamicWorkflowMode;
 const GOAL_MODE_STORAGE_KEY = STORAGE_KEYS.goalMode;
-const SESSION_NOT_FOUND_CODE = 40401;
 const ONBOARDED_STORAGE_KEY = STORAGE_KEYS.onboarded;
 
 // Appearance types + logic live in ./client/useAppearance; re-exported here so
@@ -374,12 +375,6 @@ export interface ExtendedState extends PythinkerClientState {
   sideChatSendingByAgent: Record<string, boolean>;
   /** User message ids sent through BTW so they can be hidden from the main transcript. */
   sideChatUserMessageIdsBySession: Record<string, string[]>;
-  /** True when older messages are being fetched for a session (scroll-up lazy load). */
-  messagesLoadingMoreBySession: Record<string, boolean>;
-  /** Whether the server has more older messages than currently loaded per session. */
-  messagesHasMoreBySession: Record<string, boolean>;
-  /** True when the last older-message fetch failed for a session. */
-  messagesLoadMoreErrorBySession: Record<string, boolean>;
   /** Whether the server has more sessions than currently loaded, per workspace. */
   sessionsHasMoreByWorkspace: Record<string, boolean>;
   /** True while the next page of sessions is being fetched for a workspace. */
@@ -438,9 +433,6 @@ const rawState: ExtendedState = reactive({
   sideChatMessagesByAgent: {},
   sideChatSendingByAgent: {},
   sideChatUserMessageIdsBySession: {},
-  messagesLoadingMoreBySession: {},
-  messagesHasMoreBySession: {},
-  messagesLoadMoreErrorBySession: {},
   sessionsHasMoreByWorkspace: {},
   sessionsLoadingMoreByWorkspace: {},
   sessionsCursorByWorkspace: {},
@@ -598,7 +590,11 @@ if (typeof window !== 'undefined') {
 // ---------------------------------------------------------------------------
 /** Set the active session (or clear it with undefined). */
 function setActiveSessionId(id: string | undefined): void {
+  const previous = rawState.activeSessionId;
   rawState.activeSessionId = id;
+  if (previous === id) return;
+  if (previous) mainTranscripts.deactivate(previous);
+  if (id) mainTranscripts.activate(id);
 }
 
 // ---------------------------------------------------------------------------
@@ -608,10 +604,6 @@ function setActiveSessionId(id: string | undefined): void {
 function setMessagesBySession(next: Record<string, AppMessage[]>): void {
   if (sameRecordEntries(rawState.messagesBySession, next)) return;
   rawState.messagesBySession = next;
-}
-/** Set one session's message list. */
-function setSessionMessages(sessionId: string, messages: AppMessage[]): void {
-  rawState.messagesBySession = { ...rawState.messagesBySession, [sessionId]: messages };
 }
 /** Update one session's message list via a function of the current list. */
 function updateSessionMessages(
@@ -640,12 +632,12 @@ function forgetSession(sessionId: string): void {
   // buffered event for this id would otherwise be reduced and recreate the very
   // per-session maps we are about to delete.
   eventConn?.unsubscribe(sessionId);
-  dropWsSubscription(sessionId);
   // Drop this session's queued render AND control events. Flushing them here is
   // unsafe: a delayed idle event can drain a queued prompt into the session
   // after the archive request succeeded. Other sessions keep their own ordered
   // backlog and scheduled continuation.
   enqueueEvent.discard(({ meta }) => meta.sessionId === sessionId);
+  mainTranscripts.forgetSession(sessionId);
   removeSession(sessionId);
   removeSessionMessages(sessionId);
   delete rawState.approvalsBySession[sessionId];
@@ -655,12 +647,6 @@ function forgetSession(sessionId: string): void {
   delete rawState.gitStatusBySession[sessionId];
   delete rawState.lastSeqBySession[sessionId];
   delete rawState.compactionBySession[sessionId];
-  delete rawState.messagesLoadingMoreBySession[sessionId];
-  delete rawState.messagesHasMoreBySession[sessionId];
-  delete rawState.messagesLoadMoreErrorBySession[sessionId];
-  delete epochBySession[sessionId];
-  sessionsRequiringSnapshot.delete(sessionId);
-  sessionsRetryingStaleSnapshot.delete(sessionId);
   sessionsKnownEmpty.delete(sessionId);
   // In-flight / queued prompt state: drop these too so a queued follow-up
   // can't be submitted to a session that was just archived when its turn later
@@ -912,6 +898,191 @@ const auxiliaryTranscripts = createAuxiliaryTranscripts({
   connectEventsIfNeeded,
   getEventConnection: () => eventConn,
 });
+
+// Sessions whose transcript read answered not-found since their last open.
+const goneSessions = new Set<string>();
+
+/** A session doing work or waiting on the user: its main transcript stays
+ *  subscribed in the background so its state keeps flowing. */
+function isSessionLive(sessionId: string): boolean {
+  if (rawState.inFlightBySession[sessionId] === true) return true;
+  const session = rawState.sessions.find((s) => s.id === sessionId);
+  if (session === undefined) return false;
+  return (
+    session.busy === true ||
+    session.mainTurnActive === true ||
+    (session.pendingInteraction !== undefined && session.pendingInteraction !== 'none')
+  );
+}
+
+const mainTranscripts = createMainTranscriptPool({
+  api: getPythinkerWebApi(),
+  connectEventsIfNeeded,
+  getEventConnection: () => eventConn,
+  isPinned: isSessionLive,
+  onSessionGone: (sessionId) => {
+    goneSessions.add(sessionId);
+    void handleSessionNotFound(sessionId);
+  },
+  onBaselineError: (sessionId, error) => pushOperationFailure('loadTranscript', error, { sessionId }),
+  onFlushed: (entries) => {
+    for (const entry of entries) observeMainEntry(entry);
+  },
+});
+
+const mainEdgeStates = new WeakMap<MainTranscriptEntry, MainTranscriptEdgeState>();
+const mainMessagesCache = new WeakMap<MainTranscriptEntry, { version: number; messages: AppMessage[] }>();
+const OPTIMISTIC_USER_MESSAGE_KEY = 'pythinkerWeb.optimisticUserMessage';
+
+/** Undo rewrites the turn list; the observer must treat the next read as a baseline. */
+function resetMainTranscriptEdges(sessionId: string): void {
+  const entry = mainTranscripts.getEntry(sessionId);
+  if (entry !== undefined) mainEdgeStates.delete(entry);
+  mainTranscripts.prepareReplace(sessionId);
+}
+
+function isOptimisticMessage(message: AppMessage): boolean {
+  return message.metadata?.[OPTIMISTIC_USER_MESSAGE_KEY] === true;
+}
+
+/** The main conversation of a session as chat messages, read from its
+ *  transcript once the first page landed. Callers recompute on change. */
+function mainMessagesOf(sessionId: string): AppMessage[] {
+  const entry = mainTranscripts.getEntry(sessionId);
+  if (entry === undefined) return [];
+  const version = entry.version.value;
+  if (!entry.baselineLoaded) return [];
+  const cached = mainMessagesCache.get(entry);
+  if (cached?.version === version) return cached.messages;
+  const tasks = rawState.tasksBySession[sessionId] ?? [];
+  const messages = mainTranscriptToMessages(entry.channel.snapshot, {
+    sessionId,
+    getFileUrl: (fileId) => getPythinkerWebApi().getFileUrl(fileId),
+    findTask: (taskId) => tasks.find((task) => task.id === taskId),
+    planReviewByToolCallId: rawState.planReviewByToolCallId,
+  });
+  mainMessagesCache.set(entry, { version, messages });
+  return messages;
+}
+
+const acknowledgedApprovalsBySession = new Map<string, Set<string>>();
+const acknowledgedQuestionsBySession = new Map<string, Set<string>>();
+
+function acknowledgeInteraction(
+  map: Map<string, Set<string>>,
+  sessionId: string,
+  interactionId: string,
+): void {
+  let ids = map.get(sessionId);
+  if (ids === undefined) {
+    ids = new Set();
+    map.set(sessionId, ids);
+  }
+  ids.add(interactionId);
+}
+
+function pruneAcknowledged(ids: Set<string> | undefined, pending: Set<string>): void {
+  if (ids === undefined) return;
+  for (const id of ids) if (!pending.has(id)) ids.delete(id);
+}
+
+/** Pending approvals/questions the transcript reports, as the separate card
+ *  stores the sidebar and question prompt read. */
+function syncSessionInteractions(sessionId: string, snapshot: MainTranscriptEntry['channel']['snapshot']): void {
+  const pendingIds = new Set<string>();
+  const approvals: AppApprovalRequest[] = [];
+  const questions: AppQuestionRequest[] = [];
+  const acknowledgedApprovals = acknowledgedApprovalsBySession.get(sessionId);
+  const acknowledgedQuestions = acknowledgedQuestionsBySession.get(sessionId);
+  for (const interaction of snapshot.interactions) {
+    if (interaction.state !== 'pending') continue;
+    pendingIds.add(interaction.interactionId);
+    if (interaction.interactionKind === 'approval') {
+      const approval = interactionToApproval(interaction, sessionId);
+      if (approval !== undefined && acknowledgedApprovals?.has(approval.approvalId) !== true) {
+        approvals.push(approval);
+      }
+    } else {
+      const question = interactionToQuestion(interaction, sessionId);
+      if (question !== undefined && acknowledgedQuestions?.has(question.questionId) !== true) {
+        questions.push(question);
+      }
+    }
+  }
+  pruneAcknowledged(acknowledgedApprovals, pendingIds);
+  pruneAcknowledged(acknowledgedQuestions, pendingIds);
+  if (JSON.stringify(rawState.approvalsBySession[sessionId] ?? []) !== JSON.stringify(approvals)) {
+    rawState.approvalsBySession = { ...rawState.approvalsBySession, [sessionId]: approvals };
+  }
+  for (const approval of approvals) {
+    const display = approval.display as { kind?: unknown; plan?: unknown; path?: unknown } | null | undefined;
+    if (display?.kind !== 'plan_review' || typeof display.plan !== 'string' || display.plan.length === 0) continue;
+    rawState.planReviewByToolCallId = {
+      ...rawState.planReviewByToolCallId,
+      [approval.toolCallId]: {
+        plan: display.plan,
+        path: typeof display.path === 'string' ? display.path : undefined,
+      },
+    };
+  }
+  if (JSON.stringify(rawState.questionsBySession[sessionId] ?? []) !== JSON.stringify(questions)) {
+    rawState.questionsBySession = { ...rawState.questionsBySession, [sessionId]: questions };
+  }
+}
+
+/**
+ * Turn-boundary side effects from the main transcript: a turn that ends runs
+ * the finish lifecycle (drain, unread, notification); a prompt that settles
+ * without a turn (blocked, aborted while queued) releases the composer; and
+ * optimistic bubbles the transcript now shows are dropped.
+ */
+function observeMainEntry(entry: MainTranscriptEntry): void {
+  if (!entry.baselineLoaded) return;
+  const sessionId = entry.channel.sessionId;
+  const snapshot = entry.channel.snapshot;
+  const { state, edges } = observeMainTranscript(mainEdgeStates.get(entry), snapshot);
+  mainEdgeStates.set(entry, state);
+  syncSessionInteractions(sessionId, snapshot);
+  const echoed = echoedPromptIds(snapshot);
+  const pending = rawState.messagesBySession[sessionId];
+  // An optimistic bubble without a prompt id is still waiting for its submit
+  // response; never drop it on another turn's start. Once the response binds
+  // the id, the transcript echo removes it.
+  if (pending?.some((m) => isOptimisticMessage(m) && m.promptId !== undefined && echoed.has(m.promptId))) {
+    updateSessionMessages(sessionId, (messages) =>
+      messages.filter(
+        (m) => !isOptimisticMessage(m) || m.promptId === undefined || !echoed.has(m.promptId),
+      ),
+    );
+  }
+  // A prompt can settle before the submit response binds its id, so the
+  // promptSettled edge above is not enough. Reconcile the stored id directly.
+  if (
+    rawState.inFlightBySession[sessionId] === true &&
+    transcriptPromptSettled(snapshot, rawState.promptIdBySession[sessionId])
+  ) {
+    workspaceState.finishPromptLocal(sessionId);
+  }
+  for (const edge of edges) {
+    if (edge.kind === 'turnEnded') onMainTurnEnd(sessionId, edge.state === 'completed' ? 'idle' : 'aborted', true);
+    else if (edge.kind === 'promptSettled' && rawState.promptIdBySession[sessionId] === edge.promptId) {
+      workspaceState.finishPromptLocal(sessionId);
+    }
+  }
+}
+
+/** True when the transcript reports this prompt as settled without a turn. */
+function transcriptPromptSettled(
+  snapshot: MainTranscriptEntry['channel']['snapshot'],
+  promptId: string | undefined,
+): boolean {
+  if (promptId === undefined) return false;
+  const prompt = snapshot.prompts.find((candidate) => candidate.promptId === promptId);
+  return (
+    prompt !== undefined &&
+    (prompt.status === 'failed' || prompt.status === 'aborted' || prompt.status === 'blocked')
+  );
+}
 
 // Monotonic counter for optimistic user-message ids. Date.now() alone collides
 // when two prompts are submitted in the same millisecond (e.g. a queued send
@@ -1232,7 +1403,6 @@ function connectEventsIfNeeded(): void {
       // compared with each other.
       void currentSeq;
       void epoch;
-      sessionsRequiringSnapshot.add(sessionId);
       snapshotSyncRunner.request(sessionId);
     },
 
@@ -1273,47 +1443,29 @@ function connectEventsIfNeeded(): void {
     },
 
     onTranscriptReset(sessionId, agentId, snapshot, seq) {
+      if (agentId === 'main') mainTranscripts.receiveReset(sessionId, snapshot, seq);
       auxiliaryTranscripts.receiveReset(sessionId, agentId, snapshot, seq);
     },
 
     onTranscriptOps(sessionId, agentId, ops, seq) {
-      return auxiliaryTranscripts.applyOps(sessionId, agentId, ops, seq);
+      const main = agentId === 'main' ? mainTranscripts.applyOps(sessionId, ops, seq) : true;
+      return auxiliaryTranscripts.applyOps(sessionId, agentId, ops, seq) && main;
     },
   });
 }
 
-// Journal epoch per session, learned from snapshots / resync frames. Not
-// reactive — only consulted when building the subscribe cursor.
-const epochBySession: Record<string, string> = {};
-// onResync resets the event projector, so that path must apply a snapshot even
-// if a newer global event advances the local cursor while the GET is in flight.
-const sessionsRequiringSnapshot = new Set<string>();
-// A normal foreground refresh may race one newer event. Retry once with a
-// fresh snapshot so volatile text missed during sleep is still restored.
-const sessionsRetryingStaleSnapshot = new Set<string>();
-
 // Sessions created locally in this client instance are known to be empty until
 // they receive their first message. This is more reliable than the daemon's
 // messageCount field, which can be stale for old sessions and would otherwise
-// flash the empty-composer before the real snapshot arrives.
+// flash the empty-composer before the real transcript arrives.
 const sessionsKnownEmpty = new Set<string>();
 
 /**
- * v2 initial sync (IM-style rebuild): fetch the atomic session snapshot,
- * install its state, seed the projector's in-flight turn, then subscribe the
- * WS at the snapshot's `{seq: asOfSeq, epoch}` cursor. The watermark ties
- * the REST snapshot to the event stream — no gap, no duplication.
+ * Bring a session's main transcript up to date from its REST page: the
+ * active (or a resident) session re-reads, any other session is retained
+ * first. Resolves once a baseline landed or the session turned out gone.
  */
 type SyncSessionResult = 'ok' | 'not-found' | 'failed';
-
-function isSessionNotFoundError(err: unknown): boolean {
-  if (isDaemonApiError(err) && err.code === SESSION_NOT_FOUND_CODE) return true;
-  return (
-    typeof err === 'object' &&
-    err !== null &&
-    (err as { code?: unknown }).code === SESSION_NOT_FOUND_CODE
-  );
-}
 
 function warningDetail(labelKey: string, value: unknown): AppNoticeDetail | undefined {
   if (value === undefined || value === null || value === '') return undefined;
@@ -1558,241 +1710,47 @@ async function pullSessionWarnings(sessionId: string): Promise<void> {
   }
 }
 
+/**
+ * Bring a session's main transcript up to date from its REST page: the
+ * active (or a resident) session re-reads, any other session is retained
+ * first. Resolves once a baseline landed or the session turned out gone.
+ */
 async function syncSessionFromSnapshot(sessionId: string): Promise<SyncSessionResult> {
-  // A snapshot that races a local turn start must not overwrite that turn.
-  const turnStartAtRequest = workspaceState.localTurnStartState(sessionId);
-  try {
-    const api = getPythinkerWebApi();
-    const snap = await api.getSessionSnapshot(sessionId);
-    if (!rawState.sessions.some((session) => session.id === sessionId)) return 'ok';
-
-    // Drain any queued streaming deltas before the snapshot replaces
-    // messagesBySession[sessionId]. The snapshot is authoritative (it already
-    // contains everything up to asOfSeq); applying stale queued deltas on top
-    // of it would duplicate text / tool output. Flushing here applies them to
-    // the pre-snapshot array, which the snapshot then overwrites.
-    enqueueEvent.flush();
-
-    // Do not let an old snapshot overwrite state that moved forward while the
-    // request was in flight. Retry once to recover volatile text at a fresh
-    // cursor; resync/LRU rebuilds must always apply because their projector or
-    // subscription was deliberately reset.
-    const currentSeq = rawState.lastSeqBySession[sessionId] ?? 0;
-    const knownEpoch = epochBySession[sessionId];
-    const mustApplySnapshot =
-      sessionsRequiringSnapshot.has(sessionId) || sessionsWithStaleCursor.has(sessionId);
-    if (
-      !mustApplySnapshot &&
-      knownEpoch !== undefined &&
-      knownEpoch === snap.epoch &&
-      currentSeq > snap.asOfSeq
-    ) {
-      if (sessionsRetryingStaleSnapshot.delete(sessionId)) return 'ok';
-      sessionsRetryingStaleSnapshot.add(sessionId);
-      snapshotSyncRunner.request(sessionId);
-      return 'ok';
-    }
-    if (!workspaceState.isLocalTurnSnapshotCurrent(sessionId, turnStartAtRequest)) {
-      workspaceState.afterLocalTurnStartsSettle(sessionId, () => {
-        snapshotSyncRunner.request(sessionId);
-      });
-      return 'ok';
-    }
-
-    const snapUsagePlaceholder = isPlaceholderSessionUsage(snap.session.usage);
-    updateSession(sessionId, (s) => ({
-      ...snap.session,
-      model:
-        snap.session.model && snap.session.model.length > 0
-          ? snap.session.model
-          : s.model,
-      // The wire session's usage is a placeholder (both engines return zeros
-      // for the heavy fields); keep the live usage folded in from /status and
-      // the WS status stream instead of zeroing it on every snapshot sync.
-      usage: snapUsagePlaceholder ? s.usage : snap.session.usage,
-    }));
-    // The snapshot only carries the most recent page; keep any older pages the
-    // user already loaded so reopening does not reset scrollback.
-    setSessionMessages(
-      sessionId,
-      mergeSnapshotMessages(rawState.messagesBySession[sessionId] ?? [], snap.messages),
-    );
-    // Seed the live subagent roster so dynamic_workflow cards survive a page refresh
-    // (their member rows otherwise only exist from non-replayed WS events).
-    // loadTasksForSession's keepLiveSubagents preserves these across REST
-    // reloads; the roster stays authoritative until then.
-    rawState.tasksBySession = {
-      ...rawState.tasksBySession,
-      [sessionId]: mergeSnapshotSubagents(
-        snap.subagents,
-        rawState.tasksBySession[sessionId] ?? [],
-      ),
-    };
-    rawState.messagesHasMoreBySession = {
-      ...rawState.messagesHasMoreBySession,
-      [sessionId]: snap.hasMoreMessages,
-    };
-    rawState.approvalsBySession = {
-      ...rawState.approvalsBySession,
-      [sessionId]: snap.pendingApprovals,
-    };
-    // Preserve plan_review paths from the snapshot so the ExitPlanMode tool
-    // card can link to the plan file even after a reload.
-    for (const a of snap.pendingApprovals) {
-      const display = a.display as { kind?: unknown; plan?: unknown; path?: unknown } | null | undefined;
-      if (display?.kind === 'plan_review' && typeof display.plan === 'string' && display.plan.length > 0) {
-        rawState.planReviewByToolCallId = {
-          ...rawState.planReviewByToolCallId,
-          [a.toolCallId]: {
-            plan: display.plan,
-            path: typeof display.path === 'string' ? display.path : undefined,
-          },
-        };
-      }
-    }
-    rawState.questionsBySession = {
-      ...rawState.questionsBySession,
-      [sessionId]: snap.pendingQuestions,
-    };
-    rawState.lastSeqBySession = {
-      ...rawState.lastSeqBySession,
-      [sessionId]: snap.asOfSeq,
-    };
-    epochBySession[sessionId] = snap.epoch;
-    sessionsRequiringSnapshot.delete(sessionId);
-    sessionsRetryingStaleSnapshot.delete(sessionId);
-
-    // Resync replaces the missed event stream, so a terminal snapshot must
-    // also clear the local in-flight flag that normally ends with the turn.
-    workspaceState.handleSessionSnapshot(
-      sessionId,
-      { inFlightTurn: snap.inFlightTurn, busy: snap.session.busy },
-    );
-
-    // The snapshot's inFlightTurn is main-agent-only — seed the moon's
-    // liveness flag from it (the projector was reset by the resync, so no
-    // turn.ended may ever arrive for a turn that was live before it). Gated
-    // on the snapshot's busy fact: the live tracker can hold a stale turn
-    // whose turn.ended was lost (abrupt agent disposal) — the server-side
-    // busy read is the reconciler, so a dead turn never relights the moon.
-    {
-      const next = { ...rawState.turnActiveBySession };
-      const mainTurnActive =
-        snap.session.mainTurnActive ?? (snap.inFlightTurn !== null && snap.session.busy);
-      if (mainTurnActive) next[sessionId] = true;
-      else delete next[sessionId];
-      rawState.turnActiveBySession = next;
-    }
-
-    connectEventsIfNeeded();
-    if (eventConn) {
-      // Seed BEFORE subscribing: the in-flight assistant message must exist
-      // before live deltas (aligned by wire offset) start appending to it.
-      eventConn.seedSnapshot(sessionId, snap);
-      eventConn.subscribe(sessionId, { seq: snap.asOfSeq, epoch: snap.epoch });
-      retainWsSubscription(sessionId);
-    }
-    sessionsWithStaleCursor.delete(sessionId);
-    // The snapshot carries placeholder usage, so a preserved cached value may
-    // itself be stale — resync / stale-socket recovery reach here without
-    // selectSession's sidecar refresh, and the volatile status frames that
-    // would update it were exactly what the resync replaced. Re-read /status
-    // so the ring converges on the live value.
-    if (snapUsagePlaceholder) void refreshSessionStatus(sessionId);
-    void pullSessionWarnings(sessionId);
-    return 'ok';
-  } catch (error) {
-    if (isSessionNotFoundError(error)) {
-      await handleSessionNotFound(sessionId);
-      return 'not-found';
-    }
-    pushOperationFailure('getSessionSnapshot', error, {
-      title: i18n.global.t('warnings.sessionSnapshotTitle'),
-      message: i18n.global.t('warnings.sessionSnapshotMessage'),
-      sessionId,
-    });
-    return 'failed';
+  goneSessions.delete(sessionId);
+  if (mainTranscripts.getEntry(sessionId) === undefined) {
+    if (rawState.activeSessionId === sessionId) mainTranscripts.activate(sessionId);
+    else mainTranscripts.retain(sessionId);
+    await mainTranscripts.whenBaseline(sessionId);
+  } else {
+    await mainTranscripts.refreshSession(sessionId);
   }
+  void pullSessionWarnings(sessionId);
+  if (goneSessions.has(sessionId)) return 'not-found';
+  return mainTranscripts.getEntry(sessionId)?.baselineLoaded === true ? 'ok' : 'failed';
 }
 
 const snapshotSyncRunner = createCoalescedAsyncRunner(syncSessionFromSnapshot);
 
 function hasLoadedMessages(sessionId: string): boolean {
-  return Object.prototype.hasOwnProperty.call(rawState.messagesBySession, sessionId);
+  return mainTranscripts.getEntry(sessionId)?.baselineLoaded === true;
 }
 
 // ---------------------------------------------------------------------------
-// WS subscription cap (LRU eviction)
+// Re-opening a loaded session
 // ---------------------------------------------------------------------------
-//
-// Every opened session subscribes to its WS event stream, and the socket keeps
-// subscriptions across reconnects (re-sending them in `client_hello`). Without
-// a cap, a user who has opened hundreds of sessions stays subscribed to all of
-// them: every background session's status/meta/usage event then flows through
-// the reducer and dirties the sidebar computeds — the root cause of "the UI
-// gets sluggish once I have a lot of sessions".
-//
-// Keep only the most-recently-opened sessions subscribed (MRU order, index 0 =
-// newest). The active session is always retained.
-//
-// Eviction drops the live WS subscription but keeps the session's cursor so a
-// quick re-open can resume cheaply. However, a cursor kept across an eviction
-// can go stale: some session events (`event.session.status_changed`,
-// `session.meta.updated`, ...) are broadcast to EVERY connection (see
-// `isGlobalSessionEvent` on the server) and still advance `lastSeqBySession`
-// for an unsubscribed session. If a session emits per-session durable events
-// while evicted and then a global event, the cursor jumps past the missed
-// events. Evicted sessions are therefore tracked in `sessionsWithStaleCursor`;
-// when one is re-opened we rebuild from a snapshot (see `reopenSession`) rather
-// than resume from a cursor that may have skipped events.
-const MAX_WS_SUBSCRIPTIONS = 4;
-const wsSubscriptionOrder: string[] = [];
-const sessionsWithStaleCursor = new Set<string>();
 
-function retainWsSubscription(sessionId: string): void {
-  const idx = wsSubscriptionOrder.indexOf(sessionId);
-  if (idx !== -1) wsSubscriptionOrder.splice(idx, 1);
-  wsSubscriptionOrder.unshift(sessionId);
-  // Evict the oldest entries past the cap, skipping the active session. The
-  // active session is NOT guaranteed to sit at the front: first-time opens only
-  // retain after an awaited snapshot, so rapid clicks can complete out of order
-  // and leave the active session at the tail. Skipping it (rather than breaking
-  // when the tail is active) keeps the cap effective.
-  while (wsSubscriptionOrder.length > MAX_WS_SUBSCRIPTIONS) {
-    let victimIdx = -1;
-    for (let i = wsSubscriptionOrder.length - 1; i >= 0; i--) {
-      if (wsSubscriptionOrder[i] !== rawState.activeSessionId) {
-        victimIdx = i;
-        break;
-      }
-    }
-    if (victimIdx === -1) break;
-    const [victim] = wsSubscriptionOrder.splice(victimIdx, 1);
-    if (victim === undefined) break;
-    eventConn?.unsubscribe(victim);
-    sessionsWithStaleCursor.add(victim);
-  }
-}
-
-function dropWsSubscription(sessionId: string): void {
-  const idx = wsSubscriptionOrder.indexOf(sessionId);
-  if (idx !== -1) wsSubscriptionOrder.splice(idx, 1);
-  sessionsWithStaleCursor.delete(sessionId);
-}
-
-/** Re-open an already-loaded session: always rebuild from a fresh snapshot.
- *
- *  Volatile `assistant.delta` frames are never journaled or replayed: if a
- *  transport hiccup covered the tail of a turn while the user was away, the
- *  local transcript silently lost the model's final text, and a cursor
- *  resubscribe has nothing to recover it with. Always fetching the authoritative
- *  snapshot keeps the logic trivially correct (no freshness heuristics, no
- *  races to reason about); the snapshot is cheap server-side (LRU on the wire
- *  file). Trade-off: a snapshot GET in flight during a steep local send can
- *  momentarily overwrite that optimistic message — the user notices immediately
- *  and the next re-open (or a refresh) reconciles. */
+/** Re-open an already-loaded session: re-read its main transcript over REST so
+ *  volatile deltas lost to a transport hiccup are restored. The transcript
+ *  pool owns the live subscription; this only refreshes the baseline. */
 async function reopenSession(sessionId: string): Promise<SyncSessionResult> {
-  return syncSessionFromSnapshot(sessionId);
+  goneSessions.delete(sessionId);
+  if (mainTranscripts.getEntry(sessionId)?.baselineLoaded === true) {
+    await mainTranscripts.refreshSession(sessionId);
+  } else {
+    await mainTranscripts.whenBaseline(sessionId);
+  }
+  if (goneSessions.has(sessionId)) return 'not-found';
+  return mainTranscripts.getEntry(sessionId)?.baselineLoaded === true ? 'ok' : 'failed';
 }
 
 // ---------------------------------------------------------------------------
@@ -2285,50 +2243,43 @@ const projectMessagesToTurns = createMessagesToTurnsProjector();
 const transcriptFileUrl = (fileId: string): string => getPythinkerWebApi().getFileUrl(fileId);
 const emptyApprovals: AppApprovalRequest[] = [];
 const emptyMessages: AppMessage[] = [];
-const emptyHiddenIds: string[] = [];
 
-// Memoized side-chat filter: keeps the filtered array's identity stable across
-// tail-only delta patches so the turns projector can take its incremental path.
-let visibleMessagesCache:
-  | { source: AppMessage[]; length: number; hiddenIds: string[]; last: AppMessage | undefined; result: AppMessage[] }
-  | undefined;
-function visibleMessages(sessionMessages: AppMessage[], hiddenIds: string[]): AppMessage[] {
-  if (hiddenIds.length === 0) return sessionMessages;
-  const last = sessionMessages.at(-1);
-  const cache = visibleMessagesCache;
-  if (
-    cache !== undefined &&
-    cache.source === sessionMessages &&
-    cache.length === sessionMessages.length &&
-    cache.hiddenIds === hiddenIds
-  ) {
-    if (cache.last === last) return cache.result;
-    const tail = cache.result.at(-1);
-    if (last !== undefined && tail !== undefined && cache.last?.id === last.id && tail.id === last.id) {
-      cache.result[cache.result.length - 1] = last;
-      cache.last = last;
-      return cache.result;
-    }
-  }
-  const result = sessionMessages.filter((message) => !hiddenIds.includes(message.id));
-  visibleMessagesCache = { source: sessionMessages, length: sessionMessages.length, hiddenIds, last, result };
-  return result;
+const projectMainTurns = createMainTurnsProjector();
+let projectedTurnsSessionId: string | undefined;
+
+/** The active session's main transcript, once its first page landed. Reads
+ *  the entry version, so callers recompute on every transcript change. */
+function activeMainTranscript(sid: string): MainTranscriptEntry | undefined {
+  const entry = mainTranscripts.getEntry(sid);
+  if (entry === undefined) return undefined;
+  void entry.version.value;
+  return entry.baselineLoaded ? entry : undefined;
 }
 
 const turns = computed<ChatTurn[]>(() => {
   const sid = rawState.activeSessionId;
   if (!sid) return [];
-  const hiddenMessageIds = rawState.sideChatUserMessageIdsBySession[sid] ?? emptyHiddenIds;
-  const sessionMessages = rawState.messagesBySession[sid] ?? emptyMessages;
-  const messages = visibleMessages(sessionMessages, hiddenMessageIds);
-  const approvals = rawState.approvalsBySession[sid] ?? emptyApprovals;
-  return projectMessagesToTurns(
-    messages,
-    approvals,
-    transcriptFileUrl,
-    turnActive.value,
-    rawState.planReviewByToolCallId,
+  const entry = activeMainTranscript(sid);
+  const echoed = entry === undefined ? undefined : echoedPromptIds(entry.channel.snapshot);
+  // Bubbles the user just sent stay until the transcript shows them.
+  const pending = (rawState.messagesBySession[sid] ?? emptyMessages).filter(
+    (m) => isOptimisticMessage(m) && (m.promptId === undefined || echoed?.has(m.promptId) !== true),
   );
+  const pendingTurns = pending.length === 0 ? [] : projectMessagesToTurns(pending, emptyApprovals, transcriptFileUrl, false);
+  if (entry === undefined) return pendingTurns;
+  if (projectedTurnsSessionId !== sid) {
+    projectMainTurns.reset();
+    projectedTurnsSessionId = sid;
+  }
+  const base = projectMainTurns(entry.channel.snapshot, {
+    sessionId: sid,
+    getFileUrl: transcriptFileUrl,
+    findTask: (taskId) => (rawState.tasksBySession[sid] ?? []).find((task) => task.id === taskId),
+    planReviewByToolCallId: rawState.planReviewByToolCallId,
+  });
+  if (pendingTurns.length === 0) return base;
+  const lastNo = base.at(-1)?.no ?? 0;
+  return [...base, ...pendingTurns.map((turn, index) => ({ ...turn, no: lastNo + index + 1 }))];
 });
 
 /** The MAIN agent of the active session has a turn in flight — the working
@@ -2338,6 +2289,8 @@ const turns = computed<ChatTurn[]>(() => {
 const turnActive = computed<boolean>(() => {
   const sid = rawState.activeSessionId;
   if (!sid) return false;
+  const entry = activeMainTranscript(sid);
+  if (entry !== undefined && transcriptTurnActive(entry.channel.snapshot)) return true;
   return (
     (rawState.turnActiveBySession[sid] ?? false) ||
     (rawState.sessions.find((session) => session.id === sid)?.mainTurnActive ?? false)
@@ -2380,7 +2333,7 @@ const sessionPlans = computed<Record<string, SessionPlanEntry>>(() => {
   const sid = rawState.activeSessionId;
   if (!sid) return {};
   const out: Record<string, SessionPlanEntry> = {};
-  for (const message of rawState.messagesBySession[sid] ?? []) {
+  for (const message of mainMessagesOf(sid)) {
     for (const content of message.content) {
       if (content.type !== 'toolUse' || content.toolName !== 'ExitPlanMode') continue;
       const input = content.input && typeof content.input === 'object'
@@ -2417,11 +2370,16 @@ const goal = computed<AppGoal | null>(() => {
   return rawState.goalBySession[sid] ?? null;
 });
 
-/** Current todo list of the active session (TodoList tool, latest write wins). */
+/** Current todo list of the active session, from the transcript snapshot. */
 const todos = computed<TodoView[]>(() => {
   const sid = rawState.activeSessionId;
   if (!sid) return [];
-  return latestTodos(rawState.messagesBySession[sid] ?? []);
+  const entry = activeMainTranscript(sid);
+  let latest = undefined as { items: readonly { title: string; status: 'pending' | 'in_progress' | 'done' }[]; updatedAt?: string } | undefined;
+  for (const list of entry?.channel.snapshot.todos ?? []) {
+    if (latest === undefined || (list.updatedAt ?? '') >= (latest.updatedAt ?? '')) latest = list;
+  }
+  return latest?.items.map((item) => ({ title: item.title, status: item.status })) ?? [];
 });
 
 /** Live compaction state of the active session (present only while running). */
@@ -2437,16 +2395,24 @@ const loading = computed<boolean>(() => rawState.loading);
 const sessionLoading = computed<boolean>(() => rawState.sessionLoading);
 const loadingMoreMessages = computed<boolean>(() => {
   const sid = rawState.activeSessionId;
-  return sid ? rawState.messagesLoadingMoreBySession[sid] ?? false : false;
+  return sid ? activeMainTranscript(sid)?.channel.loadingOlder ?? false : false;
 });
 const hasMoreMessages = computed<boolean>(() => {
   const sid = rawState.activeSessionId;
-  return sid ? rawState.messagesHasMoreBySession[sid] ?? false : false;
+  return sid ? activeMainTranscript(sid)?.channel.snapshot.hasMoreOlder ?? false : false;
 });
 const loadMoreMessagesError = computed<boolean>(() => {
   const sid = rawState.activeSessionId;
-  return sid ? rawState.messagesLoadMoreErrorBySession[sid] ?? false : false;
+  return sid ? activeMainTranscript(sid)?.channel.loadOlderError ?? false : false;
 });
+
+async function loadOlderTranscript(sessionId: string): Promise<void> {
+  try {
+    await mainTranscripts.getEntry(sessionId)?.channel.loadOlder();
+  } catch (error) {
+    pushOperationFailure('loadOlderMessages', error, { sessionId });
+  }
+}
 const serverVersion = computed<string>(() => rawState.serverVersion);
 const backend = computed<'v1' | 'v2'>(() => rawState.backend);
 const experimentalFlagStates = computed<AppExperimentalFlagState[]>(
@@ -3082,6 +3048,16 @@ const workspaceState = useWorkspaceState(rawState, {
   forgetSession,
   setActiveSessionId,
   updateSessionMessages,
+  mainMessages: mainMessagesOf,
+  markApprovalAcknowledged: (sessionId, approvalId) =>
+    acknowledgeInteraction(acknowledgedApprovalsBySession, sessionId, approvalId),
+  markQuestionAcknowledged: (sessionId, questionId) =>
+    acknowledgeInteraction(acknowledgedQuestionsBySession, sessionId, questionId),
+  resetMainTranscriptEdges,
+  promptSettledInTranscript: (sessionId, promptId) => {
+    const entry = mainTranscripts.getEntry(sessionId);
+    return entry !== undefined && transcriptPromptSettled(entry.channel.snapshot, promptId);
+  },
   nextOptimisticMsgId,
   getEventConn: () => eventConn,
   syncSessionFromSnapshot,
@@ -3439,7 +3415,7 @@ export function usePythinkerWebClient() {
     load: workspaceState.load,
     selectSession: workspaceState.selectSession,
     clearActiveSession: workspaceState.clearActiveSession,
-    loadOlderMessages: workspaceState.loadOlderMessages,
+    loadOlderMessages: loadOlderTranscript,
 
     // Workspace actions
     loadWorkspaces: workspaceState.loadWorkspaces,

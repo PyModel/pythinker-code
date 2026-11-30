@@ -282,4 +282,53 @@ describe('DaemonEventSocket frame boundary', () => {
     expect(onWireEvent).not.toHaveBeenCalled();
     expect(onError).not.toHaveBeenCalled();
   });
+
+  it('merges every agent of a session into one transcript subscription', () => {
+    const direct = new DaemonEventSocket(WS_URL, CLIENT_ID, makeHandlers());
+    direct.connect();
+    const live = FakeWebSocket.instances.at(-1)!;
+    live.emitMessage(SERVER_HELLO);
+    live.sent = [];
+
+    direct.subscribeTranscript('s1', 'main', 3);
+    let frame = JSON.parse(live.sent.at(-1)!);
+    expect(frame.type).toBe('subscribe_v2');
+    expect(frame.payload.transcript).toEqual({ main: 'delta' });
+    expect(frame.payload.transcript_since).toEqual({ main: 3 });
+
+    direct.subscribeTranscript('s1', 'sub1', 7);
+    frame = JSON.parse(live.sent.at(-1)!);
+    expect(frame.payload.transcript).toEqual({ main: 'delta', sub1: 'delta' });
+    expect(frame.payload.transcript_since).toEqual({ sub1: 7 });
+
+    direct.unsubscribeTranscript('s1', ['main']);
+    frame = JSON.parse(live.sent.at(-1)!);
+    expect(frame.type).toBe('unsubscribe_v2');
+    expect(frame.payload.agent_ids).toEqual(['main']);
+
+    direct.subscribeTranscript('s1', 'main');
+    frame = JSON.parse(live.sent.at(-1)!);
+    expect(frame.payload.transcript).toEqual({ sub1: 'delta', main: 'delta' });
+    expect(frame.payload.transcript_since).toBeUndefined();
+  });
+
+  it('resends every transcript agent after a reconnect', () => {
+    const direct = new DaemonEventSocket(WS_URL, CLIENT_ID, makeHandlers());
+    direct.connect();
+    const first = FakeWebSocket.instances.at(-1)!;
+    first.emitMessage(SERVER_HELLO);
+    first.sent = [];
+    direct.subscribeTranscript('s1', 'main', 3);
+    direct.subscribeTranscript('s1', 'sub1', 7);
+
+    direct.reconnect();
+    const second = FakeWebSocket.instances.at(-1)!;
+    second.emitMessage(SERVER_HELLO);
+
+    const frame = second.sent
+      .map((raw) => JSON.parse(raw))
+      .find((candidate) => candidate.type === 'subscribe_v2');
+    expect(frame.payload.transcript).toEqual({ main: 'delta', sub1: 'delta' });
+    expect(frame.payload.transcript_since).toEqual({ main: 3, sub1: 7 });
+  });
 });
