@@ -1,5 +1,11 @@
 # @pymodel/pythinker-desktop
 
+## 2.0.3
+
+### Patch Changes
+
+- [#421](https://github.com/PyModel/pythinker-code/pull/421) [`2ece40a`](https://github.com/PyModel/pythinker-code/commit/2ece40a20664621e126a7953627bbf488784032d) Thanks [@elkaix](https://github.com/elkaix)! - Fix the web UI showing an empty conversation when you open a session.
+
 ## 2.0.2
 
 ### Patch Changes
