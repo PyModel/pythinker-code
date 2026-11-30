@@ -99,10 +99,14 @@ export class TranscriptChannel implements TranscriptChannelView {
     return request;
   }
 
-  receiveReset(snapshot: AgentTranscriptSnapshot, seq?: number): void {
+  receiveReset(
+    snapshot: AgentTranscriptSnapshot,
+    seq?: number,
+    opts: { clearRefreshError?: boolean } = {},
+  ): void {
     this.transcript.receive([{ op: 'reset', agentId: this.agentId, snapshot }]);
     if (seq !== undefined) this.seqValue = seq;
-    this.refreshErrorValue = false;
+    if (opts.clearRefreshError !== false) this.refreshErrorValue = false;
     this.onChange();
   }
 
@@ -173,7 +177,9 @@ export class TranscriptChannel implements TranscriptChannelView {
           items: mergeItems(page.snapshot.items, current.items),
           hasMoreOlder: page.snapshot.hasMoreOlder,
         };
-    this.receiveReset(snapshot, replace ? page.seq : undefined);
+    this.receiveReset(snapshot, replace ? page.seq : undefined, {
+      clearRefreshError: replace,
+    });
   }
 
   private flushBuffered(): void {

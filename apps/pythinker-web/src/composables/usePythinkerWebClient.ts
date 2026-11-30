@@ -2,7 +2,7 @@
 // Vue state composable — the only place that imports both src/api/* and src/types.ts.
 // Components consume computed view props and call actions; they never touch the API or reducer.
 
-import { computed, reactive, ref, toRaw, watch } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import { i18n } from '../i18n';
 import { traceClientEvent, traceKeyEvent } from '../debug/trace';
 import { getPythinkerWebApi } from '../api';
@@ -95,7 +95,6 @@ import {
 import { toAppEvent } from '../api/daemon/mappers';
 
 import { createMessagesToTurnsProjector } from './messagesToTurns';
-import { latestTodos } from './latestTodos';
 import { buildDynamicWorkflowGroups, countDynamicWorkflowMembers, dynamicWorkflowMembersByToolCall } from './dynamicWorkflowGroups';
 import type { DynamicWorkflowGroup, DynamicWorkflowMember } from './dynamicWorkflowGroups';
 import type {
@@ -935,6 +934,12 @@ const mainEdgeStates = new WeakMap<MainTranscriptEntry, MainTranscriptEdgeState>
 const mainMessagesCache = new WeakMap<MainTranscriptEntry, { version: number; messages: AppMessage[] }>();
 const OPTIMISTIC_USER_MESSAGE_KEY = 'pythinkerWeb.optimisticUserMessage';
 
+/** Undo rewrites the turn list; the observer must treat the next read as a baseline. */
+function resetMainTranscriptEdges(sessionId: string): void {
+  const entry = mainTranscripts.getEntry(sessionId);
+  if (entry !== undefined) mainEdgeStates.delete(entry);
+}
+
 function isOptimisticMessage(message: AppMessage): boolean {
   return message.metadata?.[OPTIMISTIC_USER_MESSAGE_KEY] === true;
 }
@@ -959,15 +964,48 @@ function mainMessagesOf(sessionId: string): AppMessage[] {
   return messages;
 }
 
+const acknowledgedApprovalsBySession = new Map<string, Set<string>>();
+const acknowledgedQuestionsBySession = new Map<string, Set<string>>();
+
+function acknowledgeInteraction(
+  map: Map<string, Set<string>>,
+  sessionId: string,
+  interactionId: string,
+): void {
+  let ids = map.get(sessionId);
+  if (ids === undefined) {
+    ids = new Set();
+    map.set(sessionId, ids);
+  }
+  ids.add(interactionId);
+}
+
+function pruneAcknowledged(ids: Set<string> | undefined, pending: Set<string>): void {
+  if (ids === undefined) return;
+  for (const id of ids) if (!pending.has(id)) ids.delete(id);
+}
+
 /** Pending approvals/questions the transcript reports, as the separate card
  *  stores the sidebar and question prompt read. */
 function syncSessionInteractions(sessionId: string, snapshot: MainTranscriptEntry['channel']['snapshot']): void {
-  const approvals = snapshot.interactions
+  const pending = snapshot.interactions.filter((interaction) => interaction.state === 'pending');
+  const pendingIds = new Set(pending.map((interaction) => interaction.interactionId));
+  const acknowledgedApprovals = acknowledgedApprovalsBySession.get(sessionId);
+  const acknowledgedQuestions = acknowledgedQuestionsBySession.get(sessionId);
+  pruneAcknowledged(acknowledgedApprovals, pendingIds);
+  pruneAcknowledged(acknowledgedQuestions, pendingIds);
+  const approvals = pending
     .map((interaction) => interactionToApproval(interaction, sessionId))
-    .filter((approval): approval is NonNullable<typeof approval> => approval !== undefined);
-  const questions = snapshot.interactions
+    .filter(
+      (approval): approval is NonNullable<typeof approval> =>
+        approval !== undefined && acknowledgedApprovals?.has(approval.approvalId) !== true,
+    );
+  const questions = pending
     .map((interaction) => interactionToQuestion(interaction, sessionId))
-    .filter((question): question is NonNullable<typeof question> => question !== undefined);
+    .filter(
+      (question): question is NonNullable<typeof question> =>
+        question !== undefined && acknowledgedQuestions?.has(question.questionId) !== true,
+    );
   if (JSON.stringify(rawState.approvalsBySession[sessionId] ?? []) !== JSON.stringify(approvals)) {
     rawState.approvalsBySession = { ...rawState.approvalsBySession, [sessionId]: approvals };
   }
@@ -1001,14 +1039,24 @@ function observeMainEntry(entry: MainTranscriptEntry): void {
   mainEdgeStates.set(entry, state);
   syncSessionInteractions(sessionId, snapshot);
   const echoed = echoedPromptIds(snapshot);
-  const turnStarted = edges.some((edge) => edge.kind === 'turnStarted');
   const pending = rawState.messagesBySession[sessionId];
-  if (pending?.some((m) => isOptimisticMessage(m) && (m.promptId === undefined ? turnStarted : echoed.has(m.promptId)))) {
+  // An optimistic bubble without a prompt id is still waiting for its submit
+  // response; never drop it on another turn's start. Once the response binds
+  // the id, the transcript echo removes it.
+  if (pending?.some((m) => isOptimisticMessage(m) && m.promptId !== undefined && echoed.has(m.promptId))) {
     updateSessionMessages(sessionId, (messages) =>
       messages.filter(
-        (m) => !isOptimisticMessage(m) || (m.promptId === undefined ? !turnStarted : !echoed.has(m.promptId)),
+        (m) => !isOptimisticMessage(m) || m.promptId === undefined || !echoed.has(m.promptId),
       ),
     );
+  }
+  // A prompt can settle before the submit response binds its id, so the
+  // promptSettled edge above is not enough. Reconcile the stored id directly.
+  if (
+    rawState.inFlightBySession[sessionId] === true &&
+    transcriptPromptSettled(snapshot, rawState.promptIdBySession[sessionId])
+  ) {
+    workspaceState.finishPromptLocal(sessionId);
   }
   for (const edge of edges) {
     if (edge.kind === 'turnEnded') onMainTurnEnd(sessionId, edge.state === 'completed' ? 'idle' : 'aborted', true);
@@ -1016,6 +1064,19 @@ function observeMainEntry(entry: MainTranscriptEntry): void {
       workspaceState.finishPromptLocal(sessionId);
     }
   }
+}
+
+/** True when the transcript reports this prompt as settled without a turn. */
+function transcriptPromptSettled(
+  snapshot: MainTranscriptEntry['channel']['snapshot'],
+  promptId: string | undefined,
+): boolean {
+  if (promptId === undefined) return false;
+  const prompt = snapshot.prompts.find((candidate) => candidate.promptId === promptId);
+  return (
+    prompt !== undefined &&
+    (prompt.status === 'failed' || prompt.status === 'aborted' || prompt.status === 'blocked')
+  );
 }
 
 // Monotonic counter for optimistic user-message ids. Date.now() alone collides
@@ -1659,7 +1720,8 @@ async function syncSessionFromSnapshot(sessionId: string): Promise<SyncSessionRe
     await mainTranscripts.refreshSession(sessionId);
   }
   void pullSessionWarnings(sessionId);
-  return goneSessions.has(sessionId) ? 'not-found' : 'ok';
+  if (goneSessions.has(sessionId)) return 'not-found';
+  return mainTranscripts.getEntry(sessionId)?.baselineLoaded === true ? 'ok' : 'failed';
 }
 
 const snapshotSyncRunner = createCoalescedAsyncRunner(syncSessionFromSnapshot);
@@ -1677,8 +1739,13 @@ function hasLoadedMessages(sessionId: string): boolean {
  *  pool owns the live subscription; this only refreshes the baseline. */
 async function reopenSession(sessionId: string): Promise<SyncSessionResult> {
   goneSessions.delete(sessionId);
-  await mainTranscripts.whenBaseline(sessionId);
-  return goneSessions.has(sessionId) ? 'not-found' : 'ok';
+  if (mainTranscripts.getEntry(sessionId)?.baselineLoaded === true) {
+    await mainTranscripts.refreshSession(sessionId);
+  } else {
+    await mainTranscripts.whenBaseline(sessionId);
+  }
+  if (goneSessions.has(sessionId)) return 'not-found';
+  return mainTranscripts.getEntry(sessionId)?.baselineLoaded === true ? 'ok' : 'failed';
 }
 
 // ---------------------------------------------------------------------------
@@ -2199,11 +2266,10 @@ const turns = computed<ChatTurn[]>(() => {
     projectMainTurns.reset();
     projectedTurnsSessionId = sid;
   }
-  const tasksForLookup = toRaw(rawState).tasksBySession;
   const base = projectMainTurns(entry.channel.snapshot, {
     sessionId: sid,
     getFileUrl: transcriptFileUrl,
-    findTask: (taskId) => (tasksForLookup[sid] ?? []).find((task) => task.id === taskId),
+    findTask: (taskId) => (rawState.tasksBySession[sid] ?? []).find((task) => task.id === taskId),
     planReviewByToolCallId: rawState.planReviewByToolCallId,
   });
   if (pendingTurns.length === 0) return base;
@@ -2299,11 +2365,16 @@ const goal = computed<AppGoal | null>(() => {
   return rawState.goalBySession[sid] ?? null;
 });
 
-/** Current todo list of the active session (TodoList tool, latest write wins). */
+/** Current todo list of the active session, from the transcript snapshot. */
 const todos = computed<TodoView[]>(() => {
   const sid = rawState.activeSessionId;
   if (!sid) return [];
-  return latestTodos(mainMessagesOf(sid));
+  const entry = activeMainTranscript(sid);
+  let latest = undefined as { items: readonly { title: string; status: 'pending' | 'in_progress' | 'done' }[]; updatedAt?: string } | undefined;
+  for (const list of entry?.channel.snapshot.todos ?? []) {
+    if (latest === undefined || (list.updatedAt ?? '') >= (latest.updatedAt ?? '')) latest = list;
+  }
+  return latest?.items.map((item) => ({ title: item.title, status: item.status })) ?? [];
 });
 
 /** Live compaction state of the active session (present only while running). */
@@ -2973,6 +3044,15 @@ const workspaceState = useWorkspaceState(rawState, {
   setActiveSessionId,
   updateSessionMessages,
   mainMessages: mainMessagesOf,
+  markApprovalAcknowledged: (sessionId, approvalId) =>
+    acknowledgeInteraction(acknowledgedApprovalsBySession, sessionId, approvalId),
+  markQuestionAcknowledged: (sessionId, questionId) =>
+    acknowledgeInteraction(acknowledgedQuestionsBySession, sessionId, questionId),
+  resetMainTranscriptEdges,
+  promptSettledInTranscript: (sessionId, promptId) => {
+    const entry = mainTranscripts.getEntry(sessionId);
+    return entry !== undefined && transcriptPromptSettled(entry.channel.snapshot, promptId);
+  },
   nextOptimisticMsgId,
   getEventConn: () => eventConn,
   syncSessionFromSnapshot,

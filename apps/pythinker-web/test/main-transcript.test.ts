@@ -6,6 +6,7 @@ import { DaemonApiError } from '../src/api/errors';
 import { createMainTranscriptPool } from '../src/composables/mainTranscripts';
 import { echoedPromptIds, observeMainTranscript } from '../src/lib/mainTranscriptEdges';
 import { interactionToApproval, mainTranscriptToTurns } from '../src/lib/mainTranscriptToTurns';
+import { TranscriptChannel } from '../src/lib/transcriptChannel';
 
 function turn(id: string, ordinal: number, state: TranscriptTurn['state'], extra: Partial<TranscriptTurn> = {}): TranscriptTurn {
   return {
@@ -103,6 +104,22 @@ describe('mainTranscriptToTurns', () => {
     );
     expect(turns[0]).toMatchObject({ role: 'user', text: 'prompt t1' });
     expect(turns[1]).toMatchObject({ role: 'assistant', text: 'answer t1' });
+  });
+
+  it('renders a steered user message even when the frame has no task', () => {
+    const steered = turn('t1', 1, 'completed');
+    steered.steps[0]!.frames.push({
+      kind: 'text',
+      frameId: 't1.1.steer',
+      role: 'user',
+      text: 'more',
+      promptIds: ['p_steer'],
+    } as never);
+    const turns = mainTranscriptToTurns(snapshot([steered]), {
+      sessionId: 's1',
+      getFileUrl: (id) => `/files/${id}`,
+    });
+    expect(turns.some((candidate) => candidate.role === 'user' && candidate.text === 'more')).toBe(true);
   });
 
   it('turns only a pending approval interaction into an approval card', () => {
@@ -208,8 +225,14 @@ describe('createMainTranscriptPool', () => {
   });
 
   it('keeps live sessions subscribed past the recent-session cap', async () => {
+    pages.push(() => Promise.resolve(page([turn('live', 1, 'completed')], 4)));
+    pages.push(() => Promise.resolve(page([], 0)));
+    pages.push(() => Promise.resolve(page([], 0)));
     const { pool, conn } = setup({ isPinned: (sid) => sid === 'live', recentSessions: 0 });
     pool.retain('live');
+    await pool.whenBaseline('live');
+    expect(conn.subscribeTranscript).toHaveBeenCalledWith('live', 'main', 4);
+
     pool.activate('idle');
     await pool.whenBaseline('idle');
     pool.activate('other');
@@ -217,5 +240,99 @@ describe('createMainTranscriptPool', () => {
     expect(pool.getEntry('live')).toBeDefined();
     expect(pool.getEntry('idle')).toBeUndefined();
     expect(conn.unsubscribeTranscript).toHaveBeenCalledWith('idle', ['main']);
+    expect(conn.unsubscribeTranscript).not.toHaveBeenCalledWith('live', ['main']);
+  });
+
+  it('retries the first read of a retained live session', async () => {
+    pages.push(() => Promise.reject(new Error('503')));
+    pages.push(() => Promise.resolve(page([turn('t1', 1, 'completed')], 2)));
+    const { pool } = setup();
+
+    pool.retain('s1');
+    await pool.whenBaseline('s1');
+    expect(pool.getEntry('s1')).toBeUndefined();
+
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(pool.getEntry('s1')?.baselineLoaded).toBe(true);
+  });
+
+  it('drops a deferred reset older than the refresh cursor', async () => {
+    let resolvePage!: (value: AppTranscriptPage) => void;
+    pages.push(() => new Promise((resolve) => {
+      resolvePage = resolve;
+    }));
+    const { pool } = setup();
+
+    pool.activate('s1');
+    await Promise.resolve();
+    await Promise.resolve();
+    pool.receiveReset('s1', snapshot([turn('stale', 0, 'completed')]), 5);
+    resolvePage({
+      agentId: 'main',
+      snapshot: snapshot([turn('fresh', 1, 'completed')]),
+      agents: [],
+      pendingInteractions: [],
+      seq: 11,
+    });
+    await pool.whenBaseline('s1');
+
+    const entry = pool.getEntry('s1');
+    expect(entry?.channel.seq).toBe(11);
+    expect(entry?.channel.snapshot.items.some(
+      (item) => item.kind === 'turn' && item.turnId === 'fresh',
+    )).toBe(true);
+    expect(entry?.channel.snapshot.items.some(
+      (item) => item.kind === 'turn' && item.turnId === 'stale',
+    )).toBe(false);
+  });
+});
+
+describe('TranscriptChannel', () => {
+  it('keeps a tail refresh error until a baseline read recovers', async () => {
+    let call = 0;
+    const pages = [
+      {
+        agentId: 'main',
+        snapshot: snapshot([turn('t1', 1, 'completed')], { hasMoreOlder: true }),
+        agents: [],
+        pendingInteractions: [],
+        seq: 1,
+      },
+      null,
+      {
+        agentId: 'main',
+        snapshot: snapshot([turn('t0', 0, 'completed')], { hasMoreOlder: false }),
+        agents: [],
+        pendingInteractions: [],
+        seq: undefined,
+      },
+      {
+        agentId: 'main',
+        snapshot: snapshot([turn('t1', 1, 'completed')], { hasMoreOlder: false }),
+        agents: [],
+        pendingInteractions: [],
+        seq: 2,
+      },
+    ];
+    const channel = new TranscriptChannel(
+      's1',
+      'main',
+      () => {
+        const page = pages[call++];
+        return page === null ? Promise.reject(new Error('tail failed')) : Promise.resolve(page!);
+      },
+      () => {},
+      () => {},
+    );
+
+    await channel.refresh();
+    await expect(channel.refresh()).rejects.toThrow('tail failed');
+    expect(channel.refreshError).toBe(true);
+
+    await channel.loadOlder();
+    expect(channel.refreshError).toBe(true);
+
+    await channel.refresh();
+    expect(channel.refreshError).toBe(false);
   });
 });

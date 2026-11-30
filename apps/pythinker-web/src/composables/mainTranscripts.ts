@@ -79,7 +79,9 @@ export function createMainTranscriptPool(deps: MainTranscriptPoolDeps) {
       clearTimeout(taskHandle);
       taskHandle = null;
     }
-    const flushed = [...dirtyEntries];
+    const flushed = [...dirtyEntries].filter(
+      (entry) => entries.get(entry.channel.sessionId) === entry,
+    );
     dirtyEntries.clear();
     for (const entry of flushed) entry.version.value += 1;
     if (flushed.length > 0) deps.onFlushed?.(flushed);
@@ -150,6 +152,16 @@ export function createMainTranscriptPool(deps: MainTranscriptPoolDeps) {
     subscribeCurrent(entry.channel.sessionId, entry.channel.seq);
   }
 
+  /** Apply a reset deferred behind a read, unless a newer cursor already won. */
+  function landDeferredReset(
+    entry: MainTranscriptEntry,
+    reset: { snapshot: AgentTranscriptSnapshot; seq?: number },
+  ): void {
+    const currentSeq = entry.channel.seq;
+    if (reset.seq !== undefined && currentSeq !== undefined && reset.seq <= currentSeq) return;
+    landReset(entry, reset);
+  }
+
   function refreshAndResume(entry: MainTranscriptEntry): Promise<void> {
     if (entry.resumePromise !== null) return entry.resumePromise;
     const task = refreshAndResumeOnce(entry).finally(() => {
@@ -157,7 +169,7 @@ export function createMainTranscriptPool(deps: MainTranscriptPoolDeps) {
       entry.resumePromise = null;
       const pending = entry.pendingReset;
       entry.pendingReset = null;
-      if (pending !== null && entries.get(entry.channel.sessionId) === entry) landReset(entry, pending);
+      if (pending !== null && entries.get(entry.channel.sessionId) === entry) landDeferredReset(entry, pending);
       if (entry.gapRetryPending) {
         entry.gapRetryPending = false;
         void refreshAndResume(entry);
@@ -272,10 +284,10 @@ export function createMainTranscriptPool(deps: MainTranscriptPoolDeps) {
   function retain(sessionId: string): void {
     if (entries.has(sessionId)) return;
     deps.connectEventsIfNeeded();
+    deactivatedSinceActivate.delete(sessionId);
     const entry = getOrCreate(sessionId);
     visitSeq += 1;
     entry.lastTouchedSeq = visitSeq;
-    deactivatedSinceActivate.add(sessionId);
     void refreshAndResume(entry);
     trimResident();
   }
@@ -302,7 +314,7 @@ export function createMainTranscriptPool(deps: MainTranscriptPoolDeps) {
           if (entry.resumePromise !== null) return;
           const pending = entry.pendingReset;
           entry.pendingReset = null;
-          if (pending !== null && entries.get(sessionId) === entry) landReset(entry, pending);
+          if (pending !== null && entries.get(sessionId) === entry) landDeferredReset(entry, pending);
         });
       return;
     }

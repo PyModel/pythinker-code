@@ -156,6 +156,11 @@ function createDeps(): UseWorkspaceStateDeps {
     forgetSession: vi.fn(),
     setActiveSessionId: vi.fn(),
     updateSessionMessages: vi.fn(),
+    mainMessages: () => [],
+    markApprovalAcknowledged: vi.fn(),
+    markQuestionAcknowledged: vi.fn(),
+    resetMainTranscriptEdges: vi.fn(),
+    promptSettledInTranscript: () => false,
     nextOptimisticMsgId: () => 'msg_opt_1',
     getEventConn: () => null,
     syncSessionFromSnapshot: vi.fn(),
@@ -732,6 +737,7 @@ describe('useWorkspaceState — respondQuestion', () => {
     // Already resolved is the desired end state, so the card is dropped locally
     // without surfacing a duplicate error to the user.
     expect(state.questionsBySession['sess_1']).toEqual([]);
+    expect(deps.markQuestionAcknowledged).toHaveBeenCalledWith('sess_1', 'q_1');
     expect(deps.pushOperationFailure).not.toHaveBeenCalled();
   });
 
@@ -793,6 +799,7 @@ describe('useWorkspaceState — respondApproval', () => {
 
     expect(apiMock.respondApproval).toHaveBeenCalledOnce();
     expect(state.approvalsBySession['sess_1']).toEqual([]);
+    expect(deps.markApprovalAcknowledged).toHaveBeenCalledWith('sess_1', 'a_1');
     expect(deps.pushOperationFailure).not.toHaveBeenCalled();
   });
 });

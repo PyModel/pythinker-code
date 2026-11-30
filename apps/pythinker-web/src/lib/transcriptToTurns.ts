@@ -95,7 +95,14 @@ export function transcriptTurnToMessages(
     for (const frame of step.frames) {
       if (frame.kind === 'text') {
         if (frame.text.length === 0) continue;
-        if (frame.role === 'user' && frame.taskId === undefined) continue;
+        // The opening prompt already renders from `turn.prompt`; later user
+        // frames are steers and must render even though they carry no task.
+        const promptIds = frame.promptIds ?? [];
+        const isSteer =
+          frame.role === 'user' &&
+          promptIds.length > 0 &&
+          !promptIds.includes(turn.triggerPromptId ?? '');
+        if (frame.role === 'user' && frame.taskId === undefined && !isSteer) continue;
         messages.push({
           id: frame.frameId,
           sessionId: options.sessionId,
