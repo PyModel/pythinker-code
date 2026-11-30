@@ -86,5 +86,3 @@ export function keepLiveSubagents(restBased: AppTask[], existing: AppTask[]): Ap
   const rest = restBased.filter((t) => !foldedRestIds.has(t.id));
   return [...rest, ...merged];
 }
-
-

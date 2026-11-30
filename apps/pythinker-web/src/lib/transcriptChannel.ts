@@ -211,4 +211,3 @@ function mergeItems(
   }
   return merged;
 }
-
