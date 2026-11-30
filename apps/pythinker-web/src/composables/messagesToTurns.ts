@@ -409,7 +409,7 @@ const EMPTY_PLAN_REVIEW_BY_TOOL_CALL_ID: Record<string, { plan: string; path?: s
  * in agent-core). We surface only the inner prompt, mirroring the TUI's
  * extractCronPrompt / stripCronEnvelope.
  */
-function extractCronPrompt(text: string): string {
+export function extractCronPrompt(text: string): string {
   const open = '<prompt>\n';
   const close = '\n</prompt>';
   const start = text.indexOf(open);

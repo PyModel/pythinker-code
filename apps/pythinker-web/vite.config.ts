@@ -154,9 +154,11 @@ export default defineConfig({
     // server (they resolve to no real file). The dev server keeps strict fs.
     fs: process.env.VITEST ? { strict: false } : undefined,
     // Same-origin dev: the browser calls Vite, Vite forwards to the server.
-    // No CORS anywhere. The real server serves REST + WS all under /api/v1.
+    // No CORS anywhere. The real server serves REST + WS under /api/v1 and the
+    // grouped session list under /api/v2.
     proxy: {
       '/api/v1': apiProxyOptions,
+      '/api/v2': apiProxyOptions,
     },
   },
   // `vite preview` (the production build served locally) needs the same proxy —
@@ -167,6 +169,7 @@ export default defineConfig({
     port: Number(process.env.WEB_PREVIEW_PORT) || 4175,
     proxy: {
       '/api/v1': apiProxyOptions,
+      '/api/v2': apiProxyOptions,
     },
   },
   build: {

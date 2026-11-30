@@ -12,7 +12,6 @@ import type {
   AppExpertTalkStatus,
   AppModel,
   AppSession,
-  AppSessionSnapshot,
   PythinkerWebApi,
 } from '../src/api/types';
 import ChatPane from '../src/components/chat/ChatPane.vue';
@@ -162,17 +161,6 @@ describe('Expert Talk session transcript', () => {
       messageCount: 0,
       lastSeq: 0,
     };
-    const snapshot: AppSessionSnapshot = {
-      asOfSeq: 0,
-      epoch: 'epoch-1',
-      session,
-      messages: [],
-      hasMoreMessages: false,
-      inFlightTurn: null,
-      subagents: [],
-      pendingApprovals: [],
-      pendingQuestions: [],
-    };
     const idleStatus: AppExpertTalkStatus = {
       feature: 'enabled',
       resourceVersion: '1',
@@ -204,7 +192,6 @@ describe('Expert Talk session transcript', () => {
         sessionCount: 0,
       })),
       createSession,
-      getSessionSnapshot: vi.fn(async () => snapshot),
       getSessionStatus: vi.fn(async () => ({
         model: 'provider/lead',
         thinkingEffort: 'high',

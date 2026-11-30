@@ -690,25 +690,6 @@ export interface AppInFlightTurn {
   promptId?: string;
 }
 
-/**
- * IM-style initial sync result: everything needed to rebuild a session's UI
- * state, consistent at `asOfSeq`. The standard flow is
- * `getSessionSnapshot()` → `subscribe(sessionId, {seq: asOfSeq, epoch})`.
- */
-export interface AppSessionSnapshot {
-  asOfSeq: number;
-  epoch: string;
-  session: AppSession;
-  /** Most recent messages, chronological ascending. */
-  messages: AppMessage[];
-  hasMoreMessages: boolean;
-  inFlightTurn: AppInFlightTurn | null;
-  /** Live subagent roster at the watermark — rebuilds dynamic_workflow cards on refresh. */
-  subagents: AppTask[];
-  pendingApprovals: AppApprovalRequest[];
-  pendingQuestions: AppQuestionRequest[];
-}
-
 export interface AppTranscriptPage {
   agentId: string;
   snapshot: AgentTranscriptSnapshot;
@@ -768,13 +749,6 @@ export interface PythinkerEventConnection {
    * Call right after submitPrompt() returns.
    */
   bindNextPromptId(sessionId: string, promptId: string): void;
-  /**
-   * Seed the client-side projector with a snapshot's in-flight turn so a
-   * reconnecting client renders mid-turn state immediately; emits the
-   * corresponding AppEvents through `onEvent`. Resets per-session projector
-   * state first — call BEFORE subscribe(), with the snapshot's cursor.
-   */
-  seedSnapshot(sessionId: string, snapshot: AppSessionSnapshot): void;
   abort(sessionId: string, promptId: string): void;
   terminalAttach(sessionId: string, terminalId: string, sinceSeq?: number): void;
   terminalInput(sessionId: string, terminalId: string, data: string): void;
@@ -1201,8 +1175,6 @@ export interface PythinkerWebApi {
     sessionId: string,
     input: AppTranscriptPageRequest,
   ): Promise<AppTranscriptPage>;
-  /** v2 initial sync: atomic session state + `asOfSeq` watermark + epoch. */
-  getSessionSnapshot(sessionId: string): Promise<AppSessionSnapshot>;
   /** Export the session archive, optionally including the bounded Web JSONL log. */
   exportSession(sessionId: string, webLog?: string): Promise<{ blob: Blob; fileName: string }>;
   submitPrompt(sessionId: string, input: PromptSubmission): Promise<PromptSubmitResult>;

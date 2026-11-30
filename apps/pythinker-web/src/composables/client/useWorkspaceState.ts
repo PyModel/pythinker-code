@@ -243,6 +243,8 @@ export interface UseWorkspaceStateDeps {
     sessionId: string,
     update: (messages: AppMessage[]) => AppMessage[],
   ) => void;
+  /** The main conversation of a session, read from its transcript. */
+  mainMessages: (sessionId: string) => AppMessage[];
   nextOptimisticMsgId: () => string;
   getEventConn: () => PythinkerEventConnection | null;
   syncSessionFromSnapshot: (sessionId: string) => Promise<SyncSessionResult>;
@@ -3042,7 +3044,7 @@ export function useWorkspaceState(rawState: ExtendedState, deps: UseWorkspaceSta
     if (!sid) return null;
     // Capture the last user message text BEFORE the undo removes it.
     const lastUserText = (() => {
-      const msgs = rawState.messagesBySession[sid] ?? [];
+      const msgs = deps.mainMessages(sid);
       for (let i = msgs.length - 1; i >= 0; i--) {
         const m = msgs[i]!;
         if (m.role !== 'user') continue;

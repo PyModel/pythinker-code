@@ -2,7 +2,6 @@ import type {
   AgentDescriptor,
   AgentTranscriptSnapshot,
   TranscriptAttachment,
-  TranscriptTask,
   TranscriptTurn,
 } from '@pymodel/transcript';
 import type { AppMessage, AppMessageContent, ImageSource } from '../api/types';
@@ -10,9 +9,24 @@ import type { ChatTurn, TaskNotification } from '../types';
 import { messagesToTurns } from '../composables/messagesToTurns';
 import { parseTaskNotifications, TASK_NOTIFICATION_METADATA_KEY } from './taskNotification';
 
+export interface TaskNotificationLookup {
+  state?: string;
+  status?: string;
+  kind?: string;
+  agentId?: string;
+}
+
 export interface TranscriptTurnOptions {
   sessionId: string;
   getFileUrl(fileId: string): string;
+  /** The task row a task-linked frame belongs to, for its notification state. */
+  findTask?(taskId: string): TaskNotificationLookup | undefined;
+}
+
+/** True while the agent's newest turn is queued or running. */
+export function transcriptTurnActive(snapshot: AgentTranscriptSnapshot): boolean {
+  const lastTurn = snapshot.items.findLast((item) => item.kind === 'turn');
+  return lastTurn?.kind === 'turn' && (lastTurn.state === 'running' || lastTurn.state === 'queued');
 }
 
 export function transcriptSnapshotToTurns(
@@ -28,8 +42,9 @@ export function transcriptSnapshotToTurns(
   const lastTurn = snapshot.items.findLast((item) => item.kind === 'turn');
   const messages = snapshot.items.flatMap((item) =>
     item.kind === 'turn'
-      ? transcriptTurnToMessages(item, attachments, tasks, {
+      ? transcriptTurnToMessages(item, attachments, {
           ...options,
+          findTask: (taskId) => tasks.get(taskId),
           startedAt: item.turnId === firstTurn?.turnId ? agent?.createdAt : undefined,
           endedAt: item.turnId === lastTurn?.turnId ? agent?.disposedAt : undefined,
         })
@@ -39,14 +54,13 @@ export function transcriptSnapshotToTurns(
     messages,
     [],
     (fileId) => options.getFileUrl(fileId),
-    snapshot.meta.activity === 'turn',
+    transcriptTurnActive(snapshot),
   );
 }
 
-function transcriptTurnToMessages(
+export function transcriptTurnToMessages(
   turn: TranscriptTurn,
   attachments: Map<string, TranscriptAttachment>,
-  tasks: Map<string, TranscriptTask>,
   options: TranscriptTurnOptions & { startedAt?: string; endedAt?: string },
 ): AppMessage[] {
   const messages: AppMessage[] = [];
@@ -58,8 +72,9 @@ function transcriptTurnToMessages(
   const endedAt = validDate(turn.endedAt) ?? validDate(options.endedAt);
   const promptId = turn.turnId;
 
-  if (turn.prompt !== undefined && turn.prompt.length > 0) {
-    const content: AppMessageContent[] = [{ type: 'text', text: turn.prompt }];
+  const prompt = turn.prompt ?? '';
+  if (prompt.length > 0 || (turn.attachmentIds ?? []).length > 0) {
+    const content: AppMessageContent[] = prompt.length > 0 ? [{ type: 'text', text: prompt }] : [];
     for (const id of turn.attachmentIds ?? []) {
       const part = attachmentContent(attachments.get(id));
       if (part !== undefined) content.push(part);
@@ -71,7 +86,7 @@ function transcriptTurnToMessages(
       content,
       createdAt,
       promptId,
-      metadata: { origin: turn.origin },
+      metadata: { origin: turnOriginPayload(turn) },
     });
   }
 
@@ -93,11 +108,10 @@ function transcriptTurnToMessages(
               ? undefined
               : {
                   origin: { kind: 'task', taskId: frame.taskId },
-                  task: tasks.get(frame.taskId),
                   [TASK_NOTIFICATION_METADATA_KEY]: taskNotificationFromFrame(
                     frame.taskId,
                     frame.text,
-                    tasks.get(frame.taskId),
+                    options.findTask?.(frame.taskId),
                   ),
                 },
         });
@@ -174,11 +188,11 @@ function transcriptTurnToMessages(
 function taskNotificationFromFrame(
   taskId: string,
   text: string,
-  task: TranscriptTask | undefined,
+  task: TaskNotificationLookup | undefined,
 ): TaskNotification | undefined {
   if (parseTaskNotifications(text).length > 0) return undefined;
   const [title = '', ...body] = text.split('\n');
-  const state = task?.state ?? 'info';
+  const state = task?.status ?? task?.state ?? 'info';
   return {
     id: `task:${taskId}:${state}`,
     category: 'task',
@@ -215,6 +229,12 @@ function attachmentContent(
   return undefined;
 }
 
+/** The origin a turn's message carries: the server wraps the producer's origin
+ * (cron job, skill, system trigger) in a payload field. */
+export function turnOriginPayload(turn: TranscriptTurn): unknown {
+  return (turn.origin as { payload?: unknown }).payload ?? turn.origin;
+}
+
 function normalizeOutput(output: unknown): string[] | undefined {
   if (output === undefined || output === null) return undefined;
   if (typeof output === 'string') return output.split('\n');
@@ -240,7 +260,7 @@ function validDate(value: string | undefined): string | undefined {
   return value !== undefined && Number.isFinite(Date.parse(value)) ? value : undefined;
 }
 
-function earliestDate(values: Array<string | undefined>): string {
+export function earliestDate(values: Array<string | undefined>): string {
   let earliest: { value: string; time: number } | undefined;
   for (const value of values) {
     if (value === undefined) continue;

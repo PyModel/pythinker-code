@@ -41,7 +41,6 @@ import type {
   AppSkill,
   AppSessionCursor,
   AppSessionRuntimeStatus,
-  AppSessionSnapshot,
   AppTranscriptPage,
   AppTranscriptPageRequest,
   AppTask,
@@ -69,7 +68,6 @@ import {
   toAppExpertTalkStatus,
   toWireSubagentModelPolicy,
   toAppExperimentalFlagStates,
-  toAppApprovalRequest,
   toAppConfig,
   toAppEvent,
   toAppFsEntry,
@@ -78,7 +76,6 @@ import {
   toAppModel,
   toAppProvider,
   toCodexLoginStatus,
-  toAppQuestionRequest,
   toAppSession,
   toAppTask,
   toWireApprovalResponse,
@@ -118,7 +115,6 @@ import type {
   WireSessionWarning,
   WireSessionWarningsResponse,
   WireSessionRuntimeStatus,
-  WireSessionSnapshot,
   WireWorkspace,
 } from './wire';
 import { DaemonEventSocket } from './ws';
@@ -966,64 +962,6 @@ export class DaemonPythinkerWebApi implements PythinkerWebApi {
       pendingInteractions: wire.pending_interactions,
       seq: wire.seq,
     };
-  }
-
-  /**
-   * v2 initial sync: atomic session state at an `as_of_seq` watermark.
-   * Rebuild flow: getSessionSnapshot() → seedSnapshot() → subscribe(cursor).
-   */
-  async getSessionSnapshot(sessionId: string): Promise<AppSessionSnapshot> {
-    const startedAt = Date.now();
-    traceKeyEvent('session:snapshot:start', { sessionId });
-    try {
-      const data = await this.http.get<WireSessionSnapshot>(
-        `/sessions/${encodeURIComponent(sessionId)}/snapshot`,
-      );
-      const snapshot: AppSessionSnapshot = {
-        asOfSeq: data.as_of_seq,
-        epoch: data.epoch,
-        session: toAppSession(data.session),
-        // Snapshot messages are already chronological ascending.
-        messages: data.messages.items.map(toAppMessage),
-        hasMoreMessages: data.messages.has_more,
-        inFlightTurn:
-          data.in_flight_turn === null
-            ? null
-            : {
-                turnId: data.in_flight_turn.turn_id,
-                assistantText: data.in_flight_turn.assistant_text,
-                thinkingText: data.in_flight_turn.thinking_text,
-                runningTools: data.in_flight_turn.running_tools.map((t) => ({
-                  toolCallId: t.tool_call_id,
-                  name: t.name,
-                  args: t.args,
-                  description: t.description,
-                  lastProgress: t.last_progress,
-                })),
-                promptId: data.in_flight_turn.current_prompt_id,
-              },
-        pendingApprovals: data.pending_approvals.map(toAppApprovalRequest),
-        pendingQuestions: data.pending_questions.map(toAppQuestionRequest),
-        // Older servers omit the roster entirely; treat as an empty roster.
-        subagents: (data.subagents ?? []).map(toAppTask),
-      };
-      traceKeyEvent('session:snapshot:accepted', {
-        sessionId,
-        busy: snapshot.session.busy,
-        seq: snapshot.asOfSeq,
-        messageCount: snapshot.messages.length,
-        durationMs: Date.now() - startedAt,
-      });
-      return snapshot;
-    } catch (error) {
-      traceKeyEvent('session:snapshot:failed', {
-        sessionId,
-        status: 'failed',
-        durationMs: Date.now() - startedAt,
-        ...errorTraceMetadata(error),
-      });
-      throw error;
-    }
   }
 
   async exportSession(
@@ -2174,23 +2112,6 @@ export class DaemonPythinkerWebApi implements PythinkerWebApi {
       },
       unsubscribeTranscript(sessionId: string, agentIds?: string[]): void {
         socket.unsubscribeTranscript(sessionId, agentIds);
-      },
-      seedSnapshot(sessionId: string, snapshot: AppSessionSnapshot): void {
-        // Rebuild the projector's mid-turn state from the snapshot. The
-        // resulting AppEvent (the partially-streamed assistant message) flows
-        // through the SAME onEvent path as live events, so the rendering layer
-        // needs no special handling; session status comes from the snapshot's
-        // authoritative session record. When there is no in-flight turn we
-        // only reset, so stale turn state can't leak into the freshly-loaded
-        // message list.
-        if (snapshot.inFlightTurn === null) {
-          projector.reset(sessionId);
-          return;
-        }
-        const appEvents = projector.seedInFlight(sessionId, snapshot.inFlightTurn);
-        for (const appEvent of appEvents) {
-          handlers.onEvent(appEvent, { sessionId, seq: snapshot.asOfSeq });
-        }
       },
       bindNextPromptId(sessionId: string, promptId: string): void {
         // Wire the real daemon prompt_id into the projector so turn.started
