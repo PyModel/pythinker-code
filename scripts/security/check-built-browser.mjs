@@ -146,6 +146,43 @@ function serveFixtureApi(pathname, response) {
       has_more: false,
       next_page_token: null,
     };
+  } else if (pathname === `/api/v1/sessions/${fixtureSessionId}/transcript`) {
+    data = {
+      agent_id: 'main',
+      items: [{
+        kind: 'turn',
+        turnId: 't0',
+        ordinal: 0,
+        state: 'completed',
+        origin: { kind: 'user', payload: { kind: 'user' } },
+        prompt: 'Artifact security fixture',
+        steps: [{
+          kind: 'step',
+          stepId: 't0.1',
+          turnId: 't0',
+          ordinal: 1,
+          state: 'completed',
+          frames: [{
+            kind: 'text',
+            frameId: 't0.1.f1',
+            role: 'assistant',
+            text: fixtureMarkdown,
+          }],
+        }],
+        startedAt: fixtureTimestamp,
+        endedAt: fixtureTimestamp,
+      }],
+      has_more: false,
+      tasks: [],
+      interactions: [],
+      attachments: [],
+      todos: [],
+      prompts: [],
+      meta: { activity: 'idle' },
+      agents: [{ agentId: 'main', type: 'main' }],
+      pending_interactions: [],
+      seq: 1,
+    };
   } else if (pathname === `/api/v1/sessions/${fixtureSessionId}/snapshot`) {
     data = {
       as_of_seq: 1,

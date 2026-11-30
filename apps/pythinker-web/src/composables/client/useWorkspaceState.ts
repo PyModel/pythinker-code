@@ -54,7 +54,6 @@ import type { UseModelProviderState } from './useModelProviderState';
 import type { UseSideChat } from './useSideChat';
 import type { UseTaskPoller } from './useTaskPoller';
 
-const MESSAGES_PAGE_SIZE = 50;
 // Sessions fetched per workspace on first load — keeps the initial request
 // count at (number of workspaces) and each response small. Exported so the
 // sidebar can fall back to it when a workspace's first-page size is unknown.
@@ -243,6 +242,15 @@ export interface UseWorkspaceStateDeps {
     sessionId: string,
     update: (messages: AppMessage[]) => AppMessage[],
   ) => void;
+  /** The main conversation of a session, read from its transcript. */
+  mainMessages: (sessionId: string) => AppMessage[];
+  /** Suppress a locally resolved interaction until the transcript confirms it. */
+  markApprovalAcknowledged: (sessionId: string, approvalId: string) => void;
+  markQuestionAcknowledged: (sessionId: string, questionId: string) => void;
+  /** Drop the main-transcript turn/prompt observer after an undo rewrites turns. */
+  resetMainTranscriptEdges: (sessionId: string) => void;
+  /** The transcript already reports this prompt as settled without a turn. */
+  promptSettledInTranscript: (sessionId: string, promptId: string) => boolean;
   nextOptimisticMsgId: () => string;
   getEventConn: () => PythinkerEventConnection | null;
   syncSessionFromSnapshot: (sessionId: string) => Promise<SyncSessionResult>;
@@ -346,48 +354,6 @@ export function useWorkspaceState(rawState: ExtendedState, deps: UseWorkspaceSta
 
   function permissionForSession(sessionId: string): PermissionMode {
     return rawState.permissionBySession[sessionId] ?? defaultPermissionMode();
-  }
-
-  async function loadOlderMessages(sessionId: string): Promise<void> {
-    if (rawState.messagesLoadingMoreBySession[sessionId]) return;
-    const current = rawState.messagesBySession[sessionId];
-    if (!current || current.length === 0) return;
-
-    const beforeId = current[0]!.id;
-    rawState.messagesLoadingMoreBySession = {
-      ...rawState.messagesLoadingMoreBySession,
-      [sessionId]: true,
-    };
-    rawState.messagesLoadMoreErrorBySession = {
-      ...rawState.messagesLoadMoreErrorBySession,
-      [sessionId]: false,
-    };
-    try {
-      const page = await getPythinkerWebApi().listMessages(sessionId, {
-        beforeId,
-        pageSize: MESSAGES_PAGE_SIZE,
-      });
-      // Server returns newest-first; the UI keeps messages in chronological order.
-      const older = [...page.items].toReversed();
-      // Live events may have appended messages while the request was in flight;
-      // the updater receives the latest array so those messages are not overwritten.
-      updateSessionMessages(sessionId, (latest) => [...older, ...latest]);
-      rawState.messagesHasMoreBySession = {
-        ...rawState.messagesHasMoreBySession,
-        [sessionId]: page.hasMore,
-      };
-    } catch (error) {
-      rawState.messagesLoadMoreErrorBySession = {
-        ...rawState.messagesLoadMoreErrorBySession,
-        [sessionId]: true,
-      };
-      pushOperationFailure('loadOlderMessages', error, { sessionId });
-    } finally {
-      rawState.messagesLoadingMoreBySession = {
-        ...rawState.messagesLoadingMoreBySession,
-        [sessionId]: false,
-      };
-    }
   }
 
   function refreshSessionSidecars(sessionId: string): void {
@@ -1883,6 +1849,9 @@ export function useWorkspaceState(rawState: ExtendedState, deps: UseWorkspaceSta
       // Authoritative prompt_id for :abort — race-free (the projector binding can
       // lose to a fast turn.started and synthesize a `pr_…` id the daemon rejects).
       rawState.promptIdBySession = { ...rawState.promptIdBySession, [sid]: result.promptId };
+      // The prompt may have settled before this response bound its id; the
+      // transcript observer could not match the edge yet.
+      if (deps.promptSettledInTranscript(sid, result.promptId)) finishPromptLocal(sid);
 
       // Reconcile without changing the id: ChatPane keys user turns by message id,
       // so replacing msg_opt_* with userMessageId remounts the bubble and flickers.
@@ -2373,12 +2342,14 @@ export function useWorkspaceState(rawState: ExtendedState, deps: UseWorkspaceSta
         selectedLabel: response.selectedLabel,
       };
       await api.respondApproval(sid, approvalId, fullResponse);
+      deps.markApprovalAcknowledged(sid, approvalId);
       // Remove from local approvals immediately (WS event will confirm)
       removePendingApproval(sid, approvalId);
     } catch (error) {
       if (isAlreadyResolvedError(error)) {
         // Already resolved (another client or a raced event) — that is the
         // desired end state, so drop it locally without surfacing an error.
+        deps.markApprovalAcknowledged(sid, approvalId);
         removePendingApproval(sid, approvalId);
       } else {
         pushOperationFailure('respondApproval', error, { sessionId: sid });
@@ -2400,11 +2371,13 @@ export function useWorkspaceState(rawState: ExtendedState, deps: UseWorkspaceSta
     try {
       const api = getPythinkerWebApi();
       await api.respondQuestion(sid, questionId, response);
+      deps.markQuestionAcknowledged(sid, questionId);
       removePendingQuestion(sid, questionId);
     } catch (error) {
       if (isAlreadyResolvedError(error)) {
         // Already resolved (another client or a raced event) — that is the
         // desired end state, so drop it locally without surfacing an error.
+        deps.markQuestionAcknowledged(sid, questionId);
         removePendingQuestion(sid, questionId);
       } else {
         pushOperationFailure('respondQuestion', error, { sessionId: sid });
@@ -2423,9 +2396,11 @@ export function useWorkspaceState(rawState: ExtendedState, deps: UseWorkspaceSta
     try {
       const api = getPythinkerWebApi();
       await api.dismissQuestion(sid, questionId);
+      deps.markQuestionAcknowledged(sid, questionId);
       removePendingQuestion(sid, questionId);
     } catch (error) {
       if (isAlreadyResolvedError(error)) {
+        deps.markQuestionAcknowledged(sid, questionId);
         removePendingQuestion(sid, questionId);
       } else {
         pushOperationFailure('dismissQuestion', error, { sessionId: sid });
@@ -3042,7 +3017,7 @@ export function useWorkspaceState(rawState: ExtendedState, deps: UseWorkspaceSta
     if (!sid) return null;
     // Capture the last user message text BEFORE the undo removes it.
     const lastUserText = (() => {
-      const msgs = rawState.messagesBySession[sid] ?? [];
+      const msgs = deps.mainMessages(sid);
       for (let i = msgs.length - 1; i >= 0; i--) {
         const m = msgs[i]!;
         if (m.role !== 'user') continue;
@@ -3056,6 +3031,10 @@ export function useWorkspaceState(rawState: ExtendedState, deps: UseWorkspaceSta
     })();
     try {
       await getPythinkerWebApi().undoSession(sid, count);
+      // Undo removes turns, so the observer's max ordinal is stale; treat the
+      // refreshed transcript as a fresh baseline instead of dropping the
+      // replacement turn's start/end edges.
+      deps.resetMainTranscriptEdges(sid);
       await syncSessionFromSnapshot(sid);
       return lastUserText;
     } catch (error) {
@@ -3353,7 +3332,6 @@ export function useWorkspaceState(rawState: ExtendedState, deps: UseWorkspaceSta
     revealSavedPlan,
     resolveImageUrl,
     searchFiles,
-    loadOlderMessages,
     refreshSessionSidecars,
     /** True while any empty-composer first prompt is being created + submitted
      *  (the window covered by startingFirstPromptWorkspaces). Drives the

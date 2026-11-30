@@ -99,9 +99,10 @@ export class DaemonEventSocket {
 
   /** subscriptions queued while not yet connected */
   private readonly pendingSubscriptions: PendingSubscription[] = [];
+  /** sessionId → agentId → cursor; each send carries every agent of the session. */
   private readonly transcriptSubscriptions = new Map<
     string,
-    { agentId: string; sinceSeq?: number }
+    Map<string, { grade: 'delta'; sinceSeq?: number }>
   >();
   private readonly terminalAttachments = new Map<string, TerminalAttachment>();
 
@@ -244,19 +245,30 @@ export class DaemonEventSocket {
     }
   }
 
+  /**
+   * Add one agent to the session's transcript subscription. The server keeps
+   * one grade spec per session and each `subscribe_v2` replaces it, so every
+   * send carries all subscribed agents of the session.
+   */
   subscribeTranscript(sessionId: string, agentId: string, sinceSeq?: number): void {
-    this.transcriptSubscriptions.set(sessionId, { agentId, sinceSeq });
-    if (this.connected) this.sendTranscriptSubscribe(sessionId, agentId, sinceSeq);
+    let agents = this.transcriptSubscriptions.get(sessionId);
+    if (agents === undefined) {
+      agents = new Map();
+      this.transcriptSubscriptions.set(sessionId, agents);
+    }
+    const previous = agents.get(agentId);
+    agents.set(agentId, { grade: 'delta', sinceSeq: sinceSeq ?? previous?.sinceSeq });
+    if (this.connected) this.sendTranscriptSubscribe(sessionId, sinceSeq === undefined ? [] : [agentId]);
   }
 
   unsubscribeTranscript(sessionId: string, agentIds?: string[]): void {
-    const subscription = this.transcriptSubscriptions.get(sessionId);
-    if (
-      agentIds === undefined ||
-      subscription === undefined ||
-      agentIds.includes(subscription.agentId)
-    ) {
+    const agents = this.transcriptSubscriptions.get(sessionId);
+    if (agents === undefined) return;
+    if (agentIds === undefined) {
       this.transcriptSubscriptions.delete(sessionId);
+    } else {
+      for (const agentId of agentIds) agents.delete(agentId);
+      if (agents.size === 0) this.transcriptSubscriptions.delete(sessionId);
     }
     if (!this.connected || !this.ws) return;
     this.send({
@@ -422,8 +434,8 @@ export class DaemonEventSocket {
         { ...event.snapshot, hasMoreOlder: event.has_more_older },
         event.seq,
       );
-      const subscription = this.transcriptSubscriptions.get(sessionId);
-      if (subscription?.agentId === event.agent_id && event.seq !== undefined) {
+      const subscription = this.transcriptSubscriptions.get(sessionId)?.get(event.agent_id);
+      if (subscription !== undefined && event.seq !== undefined) {
         subscription.sinceSeq = event.seq;
       }
       return;
@@ -442,10 +454,10 @@ export class DaemonEventSocket {
         event.ops,
         event.seq,
       );
-      const subscription = this.transcriptSubscriptions.get(sessionId);
+      const subscription = this.transcriptSubscriptions.get(sessionId)?.get(event.agent_id);
       if (
         accepted !== false &&
-        subscription?.agentId === event.agent_id &&
+        subscription !== undefined &&
         event.seq !== undefined
       ) {
         subscription.sinceSeq = event.seq;
@@ -608,8 +620,8 @@ export class DaemonEventSocket {
       },
     });
 
-    for (const [sessionId, subscription] of this.transcriptSubscriptions) {
-      this.sendTranscriptSubscribe(sessionId, subscription.agentId, subscription.sinceSeq);
+    for (const [sessionId, agents] of this.transcriptSubscriptions) {
+      this.sendTranscriptSubscribe(sessionId, [...agents.keys()]);
     }
     for (const attachment of this.terminalAttachments.values()) {
       this.sendTerminalAttach(attachment.sessionId, attachment.terminalId, attachment.lastSeq);
@@ -627,20 +639,24 @@ export class DaemonEventSocket {
     });
   }
 
-  private sendTranscriptSubscribe(
-    sessionId: string,
-    agentId: string,
-    sinceSeq?: number,
-  ): void {
+  private sendTranscriptSubscribe(sessionId: string, resumeAgents: readonly string[]): void {
+    const agents = this.transcriptSubscriptions.get(sessionId);
+    if (agents === undefined || agents.size === 0) return;
+    const transcript: Record<string, 'delta'> = {};
+    const since: Record<string, number> = {};
+    for (const [agentId, subscription] of agents) {
+      transcript[agentId] = subscription.grade;
+      if (resumeAgents.includes(agentId) && subscription.sinceSeq !== undefined) {
+        since[agentId] = subscription.sinceSeq;
+      }
+    }
     this.send({
       type: 'subscribe_v2',
       id: this.nextId(),
       payload: {
         session_id: sessionId,
-        transcript: { [agentId]: 'delta' },
-        ...(sinceSeq !== undefined
-          ? { transcript_since: { [agentId]: sinceSeq } }
-          : {}),
+        transcript,
+        ...(Object.keys(since).length > 0 ? { transcript_since: since } : {}),
       },
     });
   }
