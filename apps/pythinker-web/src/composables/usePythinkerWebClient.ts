@@ -376,12 +376,6 @@ export interface ExtendedState extends PythinkerClientState {
   sideChatSendingByAgent: Record<string, boolean>;
   /** User message ids sent through BTW so they can be hidden from the main transcript. */
   sideChatUserMessageIdsBySession: Record<string, string[]>;
-  /** True when older messages are being fetched for a session (scroll-up lazy load). */
-  messagesLoadingMoreBySession: Record<string, boolean>;
-  /** Whether the server has more older messages than currently loaded per session. */
-  messagesHasMoreBySession: Record<string, boolean>;
-  /** True when the last older-message fetch failed for a session. */
-  messagesLoadMoreErrorBySession: Record<string, boolean>;
   /** Whether the server has more sessions than currently loaded, per workspace. */
   sessionsHasMoreByWorkspace: Record<string, boolean>;
   /** True while the next page of sessions is being fetched for a workspace. */
@@ -440,9 +434,6 @@ const rawState: ExtendedState = reactive({
   sideChatMessagesByAgent: {},
   sideChatSendingByAgent: {},
   sideChatUserMessageIdsBySession: {},
-  messagesLoadingMoreBySession: {},
-  messagesHasMoreBySession: {},
-  messagesLoadMoreErrorBySession: {},
   sessionsHasMoreByWorkspace: {},
   sessionsLoadingMoreByWorkspace: {},
   sessionsCursorByWorkspace: {},
@@ -657,9 +648,6 @@ function forgetSession(sessionId: string): void {
   delete rawState.gitStatusBySession[sessionId];
   delete rawState.lastSeqBySession[sessionId];
   delete rawState.compactionBySession[sessionId];
-  delete rawState.messagesLoadingMoreBySession[sessionId];
-  delete rawState.messagesHasMoreBySession[sessionId];
-  delete rawState.messagesLoadMoreErrorBySession[sessionId];
   sessionsKnownEmpty.delete(sessionId);
   // In-flight / queued prompt state: drop these too so a queued follow-up
   // can't be submitted to a session that was just archived when its turn later

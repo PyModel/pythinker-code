@@ -17,8 +17,6 @@ import type {
   AppServerMeta,
   AppConfig,
   AppGoal,
-  AppMessage,
-  AppMessageRole,
   AppModel,
   AppProvider,
   AppProviderDetails,
@@ -72,7 +70,6 @@ import {
   toAppEvent,
   toAppFsEntry,
   toAppGoal,
-  toAppMessage,
   toAppModel,
   toAppProvider,
   toCodexLoginStatus,
@@ -101,7 +98,6 @@ import type {
   WireFsEntry,
   WireFsHomeResult,
   WireGoalSnapshot,
-  WireMessage,
   WireModel,
   WirePage,
   WirePromptSubmitResult,
@@ -911,26 +907,6 @@ export class DaemonPythinkerWebApi implements PythinkerWebApi {
   // -------------------------------------------------------------------------
   // Messages
   // -------------------------------------------------------------------------
-
-  async listMessages(
-    sessionId: string,
-    input?: PageRequest & { role?: AppMessageRole },
-  ): Promise<Page<AppMessage>> {
-    const query: Record<string, string | number | boolean | undefined> = {
-      before_id: input?.beforeId,
-      after_id: input?.afterId,
-      page_size: input?.pageSize,
-      role: input?.role,
-    };
-    const data = await this.http.get<WirePage<WireMessage>>(
-      `/sessions/${encodeURIComponent(sessionId)}/messages`,
-      query,
-    );
-    return {
-      items: data.items.map(toAppMessage),
-      hasMore: data.has_more,
-    };
-  }
 
   async getSessionTranscript(
     sessionId: string,

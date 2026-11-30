@@ -378,22 +378,6 @@ describe('session status single-sourcing', () => {
     expect(events).toContainEqual(expect.objectContaining({ type: 'sessionUsageUpdated' }));
   });
 
-  it('seedInFlight returns only the seeded message — status comes from the snapshot', () => {
-    const projector = createAgentProjector();
-    const events = projector.seedInFlight('s1', {
-      turnId: 1,
-      assistantText: 'partial',
-      thinkingText: '',
-      runningTools: [],
-    });
-    expect(events.some((e) => e.type === 'sessionWorkChanged')).toBe(false);
-    expect(events).toContainEqual(
-      expect.objectContaining({
-        type: 'messageCreated',
-        message: expect.objectContaining({ role: 'assistant' }),
-      }),
-    );
-  });
 });
 
 describe('main-turn liveness projection', () => {
@@ -501,43 +485,6 @@ describe('step-boundary delta alignment', () => {
     );
   });
 
-  it('seeds only the current step and aligns live deltas against the seeded length', () => {
-    const projector = createAgentProjector();
-    const seeded = projector.seedInFlight('s1', {
-      turnId: 7,
-      promptId: 'pr_1',
-      thinkingText: 'step two thinking',
-      assistantText: 'step two partial',
-      runningTools: [{ toolCallId: 'tc_1', name: 'bash', args: { command: 'ls' } }],
-    });
-    const created = seeded.find((e) => e.type === 'messageCreated');
-    const message = (created as { message: { id: string; content: unknown[] } } | undefined)?.message;
-    expect(message).toBeDefined();
-
-    expect(message!.content).toEqual([
-      { type: 'thinking', thinking: 'step two thinking' },
-      { type: 'text', text: 'step two partial' },
-      { type: 'toolUse', toolCallId: 'tc_1', toolName: 'bash', input: { command: 'ls' } },
-    ]);
-
-    const dup = projector.project('assistant.delta', { turnId: 7, delta: 'two part' }, 's1', { offset: 5 });
-    expect(dup).toEqual([]);
-
-    const cont = projector.project(
-      'assistant.delta',
-      { turnId: 7, delta: ' continues' },
-      's1',
-      { offset: 'step two partial'.length },
-    );
-    expect(cont).toContainEqual(
-      expect.objectContaining({
-        type: 'assistantDelta',
-        messageId: message!.id,
-        contentIndex: 3,
-        delta: { text: ' continues' },
-      }),
-    );
-  });
 });
 
 describe('turn.step.retrying bubble reuse', () => {

@@ -54,7 +54,6 @@ import type { UseModelProviderState } from './useModelProviderState';
 import type { UseSideChat } from './useSideChat';
 import type { UseTaskPoller } from './useTaskPoller';
 
-const MESSAGES_PAGE_SIZE = 50;
 // Sessions fetched per workspace on first load — keeps the initial request
 // count at (number of workspaces) and each response small. Exported so the
 // sidebar can fall back to it when a workspace's first-page size is unknown.
@@ -348,48 +347,6 @@ export function useWorkspaceState(rawState: ExtendedState, deps: UseWorkspaceSta
 
   function permissionForSession(sessionId: string): PermissionMode {
     return rawState.permissionBySession[sessionId] ?? defaultPermissionMode();
-  }
-
-  async function loadOlderMessages(sessionId: string): Promise<void> {
-    if (rawState.messagesLoadingMoreBySession[sessionId]) return;
-    const current = rawState.messagesBySession[sessionId];
-    if (!current || current.length === 0) return;
-
-    const beforeId = current[0]!.id;
-    rawState.messagesLoadingMoreBySession = {
-      ...rawState.messagesLoadingMoreBySession,
-      [sessionId]: true,
-    };
-    rawState.messagesLoadMoreErrorBySession = {
-      ...rawState.messagesLoadMoreErrorBySession,
-      [sessionId]: false,
-    };
-    try {
-      const page = await getPythinkerWebApi().listMessages(sessionId, {
-        beforeId,
-        pageSize: MESSAGES_PAGE_SIZE,
-      });
-      // Server returns newest-first; the UI keeps messages in chronological order.
-      const older = [...page.items].toReversed();
-      // Live events may have appended messages while the request was in flight;
-      // the updater receives the latest array so those messages are not overwritten.
-      updateSessionMessages(sessionId, (latest) => [...older, ...latest]);
-      rawState.messagesHasMoreBySession = {
-        ...rawState.messagesHasMoreBySession,
-        [sessionId]: page.hasMore,
-      };
-    } catch (error) {
-      rawState.messagesLoadMoreErrorBySession = {
-        ...rawState.messagesLoadMoreErrorBySession,
-        [sessionId]: true,
-      };
-      pushOperationFailure('loadOlderMessages', error, { sessionId });
-    } finally {
-      rawState.messagesLoadingMoreBySession = {
-        ...rawState.messagesLoadingMoreBySession,
-        [sessionId]: false,
-      };
-    }
   }
 
   function refreshSessionSidecars(sessionId: string): void {
@@ -3355,7 +3312,6 @@ export function useWorkspaceState(rawState: ExtendedState, deps: UseWorkspaceSta
     revealSavedPlan,
     resolveImageUrl,
     searchFiles,
-    loadOlderMessages,
     refreshSessionSidecars,
     /** True while any empty-composer first prompt is being created + submitted
      *  (the window covered by startingFirstPromptWorkspaces). Drives the

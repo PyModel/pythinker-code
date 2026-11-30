@@ -17,7 +17,6 @@
 import type {
   AppEvent,
   AppGoal,
-  AppInFlightTurn,
   AppMessage,
   AppMessageContent,
   AppSessionUsage,
@@ -568,17 +567,6 @@ export interface AgentProjector {
    * Call this right after submitPrompt() returns, before the first turn.started arrives.
    */
   bindNextPromptId(sessionId: string, promptId: string): void;
-  /**
-   * Seed mid-turn state from a session snapshot's `in_flight_turn` (v2 sync):
-   * resets per-session state, builds the partially-streamed assistant message
-   * (thinking + text + running tool_use parts — the current step only; earlier
-   * steps arrive via the transcript), and returns the messageCreated AppEvent
-   * to apply to the reducer. Live deltas continue appending; their wire
-   * `offset` aligns against the seeded text so the overlap window around
-   * snapshot/subscribe is exact. Session status is NOT seeded here — the REST
-   * snapshot's `session.status` is the authoritative value.
-   */
-  seedInFlight(sessionId: string, turn: AppInFlightTurn): AppEvent[];
   /** Reset all per-session state (call on re-subscribe / resync). */
   reset(sessionId: string): void;
   /**
@@ -613,43 +601,6 @@ export function createAgentProjector(): AgentProjector {
   function bindNextPromptId(sessionId: string, promptId: string): void {
     const s = getOrCreate(sessionId);
     s.currentPromptId = promptId;
-  }
-
-  function seedInFlight(sessionId: string, turn: AppInFlightTurn): AppEvent[] {
-    reset(sessionId);
-    const s = getOrCreate(sessionId);
-
-    const promptId = turn.promptId ?? ulid('pr_');
-    s.currentPromptId = promptId;
-    s.turnPromptId.set(turn.turnId, promptId);
-
-    const msg = startAssistantMessage(s, sessionId, promptId);
-    if (turn.thinkingText.length > 0) {
-      msg.content.push({ type: 'thinking', thinking: turn.thinkingText });
-    }
-    if (turn.assistantText.length > 0) {
-      msg.content.push({ type: 'text', text: turn.assistantText });
-    }
-    for (const tool of turn.runningTools) {
-      const outputLines =
-        typeof tool.lastProgress?.text === 'string' && tool.lastProgress.text.length > 0
-          ? [tool.lastProgress.text]
-          : undefined;
-      msg.content.push({
-        type: 'toolUse',
-        toolCallId: tool.toolCallId,
-        toolName: tool.name,
-        input: tool.args ?? {},
-        outputLines,
-      });
-      s.toolStartTimes.set(tool.toolCallId, Date.now());
-    }
-    s.currentAssistantMsgId = msg.id;
-    // Seeded step-relative lengths; the next turn.step.started resets both.
-    s.turnTextLen = turn.assistantText.length;
-    s.turnThinkLen = turn.thinkingText.length;
-
-    return [{ type: 'messageCreated', message: cloneMessage(msg) }];
   }
 
   function project(
@@ -1551,7 +1502,7 @@ export function createAgentProjector(): AgentProjector {
     return out;
   }
 
-  return { project, bindNextPromptId, seedInFlight, reset, markSideChannelAgent };
+  return { project, bindNextPromptId, reset, markSideChannelAgent };
 }
 
 // ---------------------------------------------------------------------------

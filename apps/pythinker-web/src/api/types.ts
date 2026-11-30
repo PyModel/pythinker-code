@@ -1170,7 +1170,6 @@ export interface PythinkerWebApi {
   archiveSession(sessionId: string): Promise<{ archived: true }>;
   deleteSession(sessionId: string): Promise<{ deleted: true }>;
   restoreSession(sessionId: string): Promise<AppSession>;
-  listMessages(sessionId: string, input?: PageRequest & { role?: AppMessageRole }): Promise<Page<AppMessage>>;
   getSessionTranscript(
     sessionId: string,
     input: AppTranscriptPageRequest,

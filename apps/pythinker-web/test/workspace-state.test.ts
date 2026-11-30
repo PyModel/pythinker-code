@@ -128,9 +128,6 @@ function createState(): ExtendedState {
     sideChatMessagesByAgent: {},
     sideChatSendingByAgent: {},
     sideChatUserMessageIdsBySession: {},
-    messagesLoadingMoreBySession: {},
-    messagesHasMoreBySession: {},
-    messagesLoadMoreErrorBySession: {},
   };
 }
 
