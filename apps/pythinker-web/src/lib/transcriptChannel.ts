@@ -80,11 +80,16 @@ export class TranscriptChannel implements TranscriptChannelView {
     return this.refreshErrorValue;
   }
 
-  refresh(): Promise<void> {
+  refresh(opts: { keepOlder?: boolean } = {}): Promise<void> {
     if (this.refreshPromise !== null) return this.refreshPromise;
     this.refreshErrorValue = false;
     const request = this.fetchPage({ pageSize: DEFAULT_PAGE_SIZE })
-      .then((page) => this.applyPage(page, true))
+      .then((page) =>
+        this.applyPage(page, {
+          replaceItems: opts.keepOlder !== true,
+          updateSeq: true,
+        }),
+      )
       .catch((error: unknown) => {
         this.refreshErrorValue = true;
         throw error;
@@ -156,7 +161,7 @@ export class TranscriptChannel implements TranscriptChannelView {
         beforeTurn: turnId,
         pageSize: DEFAULT_PAGE_SIZE,
       });
-      this.applyPage(page, false);
+      this.applyPage(page, { replaceItems: false, updateSeq: false });
     } catch (error) {
       this.loadOlderErrorValue = true;
       throw error;
@@ -167,18 +172,21 @@ export class TranscriptChannel implements TranscriptChannelView {
     }
   }
 
-  private applyPage(page: AppTranscriptPage, replace: boolean): void {
+  private applyPage(
+    page: AppTranscriptPage,
+    opts: { replaceItems: boolean; updateSeq: boolean },
+  ): void {
     this.agentsValue = page.agents;
     const current = this.snapshot;
-    const snapshot = replace
+    const snapshot = opts.replaceItems
       ? page.snapshot
       : {
           ...page.snapshot,
           items: mergeItems(page.snapshot.items, current.items),
           hasMoreOlder: page.snapshot.hasMoreOlder,
         };
-    this.receiveReset(snapshot, replace ? page.seq : undefined, {
-      clearRefreshError: replace,
+    this.receiveReset(snapshot, opts.updateSeq ? page.seq : undefined, {
+      clearRefreshError: opts.updateSeq,
     });
   }
 

@@ -29,9 +29,11 @@ export interface MainTranscriptTurnDeps {
 }
 
 export function mainTranscriptToTurns(snapshot: AgentTranscriptSnapshot, deps: MainTranscriptTurnDeps): ChatTurn[] {
-  const approvals = snapshot.interactions
-    .map((interaction) => interactionToApproval(interaction, deps.sessionId))
-    .filter((approval): approval is AppApprovalRequest => approval !== undefined);
+  const approvals: AppApprovalRequest[] = [];
+  for (const interaction of snapshot.interactions) {
+    const approval = interactionToApproval(interaction, deps.sessionId);
+    if (approval !== undefined) approvals.push(approval);
+  }
 
   return messagesToTurns(
     mainTranscriptToMessages(snapshot, deps),
@@ -53,8 +55,24 @@ export function mainTranscriptToMessages(
     candidate.kind === 'turn' ? (turnOriginPayload(candidate) as { kind?: unknown; jobId?: unknown } | undefined) : undefined;
   // cron.fired markers pair one-to-one, in order, with the turn their firing
   // started: back-to-back firings of one job arrive as marker A, marker B,
-  // turn A, turn B.
+  // turn A, turn B. Index the cron turns once; each marker then matches against
+  // that index instead of copying the remaining snapshot.
   const consumedCronTurnIds = new Set<string>();
+  const cronTurns: Array<{ index: number; turn: TranscriptTurn; jobId?: unknown }> = [];
+  const cronTurnsByJob = new Map<string, typeof cronTurns>();
+  snapshot.items.forEach((item, index) => {
+    if (item.kind !== 'turn') return;
+    const origin = cronOriginOf(item);
+    if (origin?.kind !== 'cron_job') return;
+    const candidate = { index, turn: item, jobId: origin.jobId };
+    cronTurns.push(candidate);
+    if (typeof origin.jobId === 'string' || typeof origin.jobId === 'number') {
+      const key = String(origin.jobId);
+      const list = cronTurnsByJob.get(key) ?? [];
+      list.push(candidate);
+      cronTurnsByJob.set(key, list);
+    }
+  });
 
   return snapshot.items.flatMap((item, itemIndex): AppMessage[] => {
     if (item.kind === 'turn') {
@@ -77,17 +95,20 @@ export function mainTranscriptToMessages(
       const fired = item.payload as { origin?: { jobId?: unknown }; prompt?: unknown } | undefined;
       const jobId = fired?.origin?.jobId;
       const prompt = typeof fired?.prompt === 'string' ? fired.prompt : undefined;
-      const mate = snapshot.items.slice(itemIndex + 1).find((candidate) => {
-        if (candidate.kind !== 'turn' || consumedCronTurnIds.has(candidate.turnId)) return false;
-        const origin = cronOriginOf(candidate);
-        return (
-          origin?.kind === 'cron_job' &&
-          (jobId === undefined || origin.jobId === jobId) &&
-          (prompt === undefined || extractCronPrompt(candidate.prompt ?? '') === prompt)
-        );
-      });
-      if (mate?.kind === 'turn') {
-        consumedCronTurnIds.add(mate.turnId);
+      const candidates =
+        jobId === undefined
+          ? cronTurns
+          : typeof jobId === 'string' || typeof jobId === 'number'
+            ? cronTurnsByJob.get(String(jobId)) ?? []
+            : cronTurns.filter((candidate) => candidate.jobId === jobId);
+      const mate = candidates.find(
+        (candidate) =>
+          candidate.index > itemIndex &&
+          !consumedCronTurnIds.has(candidate.turn.turnId) &&
+          (prompt === undefined || extractCronPrompt(candidate.turn.prompt ?? '') === prompt),
+      );
+      if (mate !== undefined) {
+        consumedCronTurnIds.add(mate.turn.turnId);
         return [];
       }
       const message = cronFiredMessage(item.payload, item.at, deps.sessionId, item.markerId);

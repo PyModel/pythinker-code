@@ -335,4 +335,55 @@ describe('TranscriptChannel', () => {
     await channel.refresh();
     expect(channel.refreshError).toBe(false);
   });
+
+  it('keeps loaded older items on a merge refresh and drops them on replace', async () => {
+    const pages = [
+      {
+        agentId: 'main',
+        snapshot: snapshot([turn('t1', 1, 'completed')], { hasMoreOlder: true }),
+        agents: [],
+        pendingInteractions: [],
+        seq: 1,
+      },
+      {
+        agentId: 'main',
+        snapshot: snapshot([turn('t0', 0, 'completed')], { hasMoreOlder: false }),
+        agents: [],
+        pendingInteractions: [],
+        seq: undefined,
+      },
+      {
+        agentId: 'main',
+        snapshot: snapshot([turn('t1', 1, 'completed')], { hasMoreOlder: false }),
+        agents: [],
+        pendingInteractions: [],
+        seq: 2,
+      },
+      {
+        agentId: 'main',
+        snapshot: snapshot([turn('t1', 1, 'completed')], { hasMoreOlder: false }),
+        agents: [],
+        pendingInteractions: [],
+        seq: 3,
+      },
+    ];
+    let call = 0;
+    const channel = new TranscriptChannel(
+      's1',
+      'main',
+      () => Promise.resolve(pages[call++]!),
+      () => {},
+      () => {},
+    );
+
+    await channel.refresh();
+    await channel.loadOlder();
+    expect(channel.snapshot.items.some((item) => item.kind === 'turn' && item.turnId === 't0')).toBe(true);
+
+    await channel.refresh({ keepOlder: true });
+    expect(channel.snapshot.items.some((item) => item.kind === 'turn' && item.turnId === 't0')).toBe(true);
+
+    await channel.refresh({ keepOlder: false });
+    expect(channel.snapshot.items.some((item) => item.kind === 'turn' && item.turnId === 't0')).toBe(false);
+  });
 });

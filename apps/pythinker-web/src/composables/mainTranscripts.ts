@@ -28,6 +28,8 @@ export interface MainTranscriptEntry {
   /** A non-empty reset that arrived during a refresh; it lands after the
    *  older REST page commits, never under it. */
   pendingReset: { snapshot: AgentTranscriptSnapshot; seq?: number } | null;
+  /** The next refresh must replace the transcript (undo), not merge history. */
+  replaceOnRefresh: boolean;
   /** REST re-reads scheduled after an empty reset or a failed resume; the
    *  backoff grows with it and caps at 15 s. */
   retries: number;
@@ -129,6 +131,7 @@ export function createMainTranscriptPool(deps: MainTranscriptPoolDeps) {
       resumePromise: null,
       gapRetryPending: false,
       pendingReset: null,
+      replaceOnRefresh: false,
       retries: 0,
       lastTouchedSeq: 0,
     };
@@ -185,7 +188,8 @@ export function createMainTranscriptPool(deps: MainTranscriptPoolDeps) {
       // An older-page read in flight must commit first, or it would land over
       // the fresh page afterwards.
       await entry.channel.settleOlder().catch(() => undefined);
-      await entry.channel.refresh();
+      await entry.channel.refresh({ keepOlder: entry.replaceOnRefresh !== true });
+      entry.replaceOnRefresh = false;
       entry.baselineLoaded = true;
       entry.retries = 0;
       // Flush the REST baseline before subscribing: the replay after the
@@ -350,6 +354,13 @@ export function createMainTranscriptPool(deps: MainTranscriptPoolDeps) {
     applyOps,
     forgetSession,
     trimResident,
+    /** The next refresh replaces the transcript instead of keeping older pages. */
+    prepareReplace(sessionId: string): void {
+      const entry = entries.get(sessionId);
+      if (entry === undefined) return;
+      entry.replaceOnRefresh = true;
+      if (entry.resumePromise !== null) entry.gapRetryPending = true;
+    },
     /** Serialize an out-of-band refresh (after undo) through the resume path. */
     refreshSession(sessionId: string): Promise<void> {
       const entry = entries.get(sessionId);

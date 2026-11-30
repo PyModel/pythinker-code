@@ -938,6 +938,7 @@ const OPTIMISTIC_USER_MESSAGE_KEY = 'pythinkerWeb.optimisticUserMessage';
 function resetMainTranscriptEdges(sessionId: string): void {
   const entry = mainTranscripts.getEntry(sessionId);
   if (entry !== undefined) mainEdgeStates.delete(entry);
+  mainTranscripts.prepareReplace(sessionId);
 }
 
 function isOptimisticMessage(message: AppMessage): boolean {
@@ -988,24 +989,28 @@ function pruneAcknowledged(ids: Set<string> | undefined, pending: Set<string>): 
 /** Pending approvals/questions the transcript reports, as the separate card
  *  stores the sidebar and question prompt read. */
 function syncSessionInteractions(sessionId: string, snapshot: MainTranscriptEntry['channel']['snapshot']): void {
-  const pending = snapshot.interactions.filter((interaction) => interaction.state === 'pending');
-  const pendingIds = new Set(pending.map((interaction) => interaction.interactionId));
+  const pendingIds = new Set<string>();
+  const approvals: AppApprovalRequest[] = [];
+  const questions: AppQuestionRequest[] = [];
   const acknowledgedApprovals = acknowledgedApprovalsBySession.get(sessionId);
   const acknowledgedQuestions = acknowledgedQuestionsBySession.get(sessionId);
+  for (const interaction of snapshot.interactions) {
+    if (interaction.state !== 'pending') continue;
+    pendingIds.add(interaction.interactionId);
+    if (interaction.interactionKind === 'approval') {
+      const approval = interactionToApproval(interaction, sessionId);
+      if (approval !== undefined && acknowledgedApprovals?.has(approval.approvalId) !== true) {
+        approvals.push(approval);
+      }
+    } else {
+      const question = interactionToQuestion(interaction, sessionId);
+      if (question !== undefined && acknowledgedQuestions?.has(question.questionId) !== true) {
+        questions.push(question);
+      }
+    }
+  }
   pruneAcknowledged(acknowledgedApprovals, pendingIds);
   pruneAcknowledged(acknowledgedQuestions, pendingIds);
-  const approvals = pending
-    .map((interaction) => interactionToApproval(interaction, sessionId))
-    .filter(
-      (approval): approval is NonNullable<typeof approval> =>
-        approval !== undefined && acknowledgedApprovals?.has(approval.approvalId) !== true,
-    );
-  const questions = pending
-    .map((interaction) => interactionToQuestion(interaction, sessionId))
-    .filter(
-      (question): question is NonNullable<typeof question> =>
-        question !== undefined && acknowledgedQuestions?.has(question.questionId) !== true,
-    );
   if (JSON.stringify(rawState.approvalsBySession[sessionId] ?? []) !== JSON.stringify(approvals)) {
     rawState.approvalsBySession = { ...rawState.approvalsBySession, [sessionId]: approvals };
   }
