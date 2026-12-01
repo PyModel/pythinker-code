@@ -60,6 +60,7 @@ const UNREPORTED_WIRE_RECORD_TYPES: ReadonlySet<string> = new Set([
   'staleGuard.cleared',
   AGENT_SWITCHED_TYPE,
   'context.undone',
+  'runtime.set_binding',
 ]);
 
 export class CycleError extends StateError {

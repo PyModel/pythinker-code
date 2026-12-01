@@ -9,8 +9,7 @@
   "ignore": [
     "@pymodel/vis",
     "@pymodel/vis-server",
-    "@pymodel/vis-web",
-    "@pymodel/pythinker-inspect"
+    "@pymodel/vis-web"
   ],
   "snapshot": {
     "useCalculatedVersion": true,

@@ -8,7 +8,7 @@
 import { createPythinkerHarness } from '@pymodel/pythinker-code-sdk';
 import { OAuthAccessDeniedError, type PythinkerRegion } from '@pymodel/pythinker-code-oauth';
 
-import { createPythinkerCodeHostIdentity } from '#/cli/version';
+import { createPythinkerCodeHostIdentity } from '#/cli/host-identity';
 import { openUrl } from '#/utils/open-url';
 import { persistedPythinkerOAuthRef, regionForBareLogin } from '#/utils/region';
 

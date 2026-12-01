@@ -49,9 +49,10 @@ import type {
   Unsubscribe,
   UploadFileOptions,
   WorkspaceTrustInfo,
+  WorkspaceTrustInfoOptions,
 } from '#/types';
 
-export interface PythinkerHarnessRuntimeOptions {
+export interface PythinkerHarnessEnvironmentOptions {
   readonly identity?: PythinkerHostIdentity;
   readonly uiMode?: string;
   readonly homeDir: string;
@@ -71,6 +72,9 @@ export interface PythinkerHarnessRuntimeOptions {
   readonly sessionStartedDynamicProperties?: () => TelemetryProperties;
   readonly imageLimits?: ImageLimits | undefined;
 }
+
+/** @deprecated Use {@link PythinkerHarnessEnvironmentOptions}. */
+export type PythinkerHarnessRuntimeOptions = PythinkerHarnessEnvironmentOptions;
 
 export class PythinkerHarness {
   readonly homeDir: string;
@@ -95,7 +99,7 @@ export class PythinkerHarness {
 
   constructor(
     private readonly rpc: SDKRpcClientBase,
-    options: PythinkerHarnessRuntimeOptions,
+    options: PythinkerHarnessEnvironmentOptions,
   ) {
     this.identity = options.identity;
     this.uiMode = options.uiMode ?? DEFAULT_SESSION_STARTED_UI_MODE;
@@ -136,6 +140,10 @@ export class PythinkerHarness {
 
   setTelemetryContext(patch: TelemetryContextPatch): void {
     this.telemetry.setContext?.(patch);
+  }
+
+  async resolveSessionEnvironment(options: Pick<CreateSessionOptions, 'workDir' | 'environmentId' | 'environmentCwd'>) {
+    return this.rpc.resolveSessionEnvironment(options);
   }
 
   async createSession(options: CreateSessionOptions): Promise<Session> {
@@ -330,6 +338,10 @@ export class PythinkerHarness {
     return this.rpc.listWorkspaceSkills(workDir);
   }
 
+  async getWorkspaceAdditionalDirs(workDir: string): Promise<readonly string[]> {
+    return this.rpc.getWorkspaceAdditionalDirs(workDir);
+  }
+
   /**
    * File suggestions for @ mention-style completion under `workDir`, no
    * session required. `undefined` on the v1 engine, which has no equivalent
@@ -413,8 +425,11 @@ export class PythinkerHarness {
    * always-trusted workspace). Querying may register the workDir as a
    * workspace, which session creation would do anyway.
    */
-  async getWorkspaceTrustInfo(workDir: string): Promise<WorkspaceTrustInfo> {
-    return this.rpc.getWorkspaceTrustInfo(workDir);
+  async getWorkspaceTrustInfo(
+    workDir: string,
+    options?: WorkspaceTrustInfoOptions,
+  ): Promise<WorkspaceTrustInfo> {
+    return this.rpc.getWorkspaceTrustInfo(workDir, options);
   }
 
   /** Mark `workDir` as trusted; project-level MCP servers connect live afterwards. */

@@ -40,7 +40,7 @@ function camelToSnake(str: string): string {
 }
 
 const DEFAULT_CONFIG_FILE_TEXT = `# ~/.pythinker-code/config.toml
-# Runtime settings for Pythinker Code.
+# Environment settings for Pythinker Code.
 # This file starts empty so built-in defaults can apply.
 # Use /login or /provider to configure a provider and model.
 `;
@@ -277,6 +277,8 @@ export function transformTomlData(data: Record<string, unknown>): Record<string,
       result[targetKey] = transformPlainObject(value);
     } else if (targetKey === 'experimental' && isPlainObject(value)) {
       result[targetKey] = cloneRecord(value);
+    } else if (targetKey === 'environments' && isPlainObject(value)) {
+      result[targetKey] = transformRecord(value, transformPlainObject);
     } else if (targetKey === 'subagent' && isPlainObject(value)) {
       result[targetKey] = transformPlainObject(value);
     } else if (targetKey === 'secondaryModel' && isPlainObject(value)) {

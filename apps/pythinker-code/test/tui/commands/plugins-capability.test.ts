@@ -147,7 +147,7 @@ describe('plugins command capability surface', () => {
     });
   });
 
-  it('removePlugin notes that capability runtimes are left untouched', async () => {
+  it('removePlugin notes that capability environments are left untouched', async () => {
     const { host, statuses } = fakeHost({});
     await removePlugin(host, 'pythinker-cu');
     expect(statuses.some((s) => s.includes('Removed pythinker-cu'))).toBe(true);

@@ -20,6 +20,10 @@ import { getLiveSessionById } from '@pymodel/agent-core-v2/app/sessionManager/se
 import { IAgentLifecycleService } from '@pymodel/agent-core-v2/session/agentLifecycle/agentLifecycle';
 import { IModelCatalog } from '@pymodel/agent-core-v2/llm-adapter/model/catalog';
 import { IModelService } from '@pymodel/agent-core-v2/llm-adapter/model/model';
+import { IProtocolAdapterRegistry } from '@pymodel/agent-core-v2/llm-adapter/protocol/protocol';
+import { generateModel } from '@pymodel/agent-core-v2/llm-adapter/model/generate';
+import type { LlmRequester } from '@pymodel/agent-core-v2/human/llm-requester/requester';
+import { coreRequesterFromA } from '../../../agent-core-v2/test/harness/scripted-generate.js';
 import {
   resetModelsDevUpstreamForTest,
   setModelsDevUpstreamForTest,
@@ -464,8 +468,17 @@ export function defineKlientConformance(
         await consume(kosong.generate(pythinkerId, publicInput, { thinkingEffort: 'on' }));
         await consume(kosong.generate(pythinkerId, publicInput, { thinkingEffort: 'max' }));
         const catalog = target.app.accessor.get(IModelCatalog);
-        await consume(catalog.generate(pythinkerId, coreInput, undefined, { thinkingEffort: 'on' }));
-        await consume(catalog.generate(pythinkerId, coreInput, undefined, { thinkingEffort: 'max' }));
+        const registry = target.app.accessor.get(IProtocolAdapterRegistry);
+        await consume(
+          generateModel(registry.request(catalog.get(pythinkerId), { thinkingEffort: 'on' }), coreInput, undefined, {
+            thinkingEffort: 'on',
+          }),
+        );
+        await consume(
+          generateModel(registry.request(catalog.get(pythinkerId), { thinkingEffort: 'max' }), coreInput, undefined, {
+            thinkingEffort: 'max',
+          }),
+        );
         expect(bodies.map((body) => body['thinking'])).toEqual([
           { type: 'enabled' },
           { type: 'enabled', effort: 'max' },
@@ -493,13 +506,21 @@ export function defineKlientConformance(
           type: 'image_url' as const,
           imageUrl: { url: 'data:image/png;base64,QUJD', id: 'response-image', name: 'pixel.png' },
         };
-        const generate = vi.spyOn(catalog, 'generate').mockImplementation(async function* () {
-          yield { type: 'part', part: responsePart };
-          yield {
-            type: 'finish',
-            message: { role: 'assistant', content: [responsePart], toolCalls: [] },
-          };
-        });
+        const fakeRequester: LlmRequester = {
+          generate: (_config, _content, control) => {
+            control.onEvent?.({ type: 'llm.streaming.part', part: responsePart });
+            control.onEvent?.({
+              type: 'llm.streaming.finish',
+              finish: { finishReason: 'completed', rawFinishReason: 'stop' },
+            });
+            control.onEvent?.({ type: 'llm.done' });
+            return Promise.resolve();
+          },
+        };
+        const request = registry.request.bind(registry);
+        const generate = vi.spyOn(registry, 'request').mockImplementation((model, params) =>
+          coreRequesterFromA(request(model, params), fakeRequester),
+        );
         try {
           const responseEvents: unknown[] = [];
           for await (const event of kosong.generate(pythinkerId, publicInput)) {
@@ -515,10 +536,15 @@ export function defineKlientConformance(
           };
           expect(responseEvents).toStrictEqual([
             { type: 'part', part: publicPart },
-            {
+            expect.objectContaining({
               type: 'finish',
               message: { role: 'assistant', content: [publicPart], toolCalls: [] },
-            },
+            }),
+            expect.objectContaining({
+              type: 'timing',
+              firstTokenLatencyMs: expect.any(Number),
+              streamDurationMs: expect.any(Number),
+            }),
           ]);
         } finally {
           generate.mockRestore();
@@ -703,18 +729,17 @@ export function defineKlientConformance(
       }
     });
 
-    it('agent runtime and media events are available through every transport', async () => {
+    it('agent environment binding and media events are available through every transport', async () => {
       const created = await target.klient.global.sessions.create({
         workDir: process.cwd(),
-        title: 'conformance runtime',
+        title: 'conformance environment',
       });
       try {
         const agent = target.klient.session(created.id).agent('main');
-        const binding = await agent.getRuntime();
-        expect(binding.runtimeId).toBe('local');
-        expect(binding.workspaceId.length).toBeGreaterThan(0);
-        await expect(agent.switchRuntime('missing-runtime')).rejects.toThrow(/missing-runtime/);
-        expect(await agent.getRuntime()).toEqual(binding);
+        const binding = await agent.getEnvironment();
+        expect(binding.environmentId).toBe('local');
+        expect(binding).toEqual({ environmentId: 'local' });
+        expect(await agent.getEnvironment()).toEqual(binding);
 
         const seen: unknown[] = [];
         const sub = agent.events.on('tool.result', (event) => seen.push(event));

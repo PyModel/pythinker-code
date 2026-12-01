@@ -69,6 +69,8 @@ import type {
   TokenCountingRebased,
   TokenCountingTruncated,
   TokenCountingTurnRecorded,
+  ToolSelectInitialized,
+  ToolSelectToolsChanged,
   ToolsRegisterUserTool,
   ToolsUnregisterUserTool,
 } from '@pymodel/agent-core-v2';
@@ -92,11 +94,8 @@ import type {
 import type { ChangeNotifierSnapshotEvent } from '@pymodel/agent-core-v2/agent/changeNotifier/changeNotifierOps';
 import type { PermissionSetMode } from '@pymodel/agent-core-v2/agent/permissionMode/permissionModeOps';
 import type { PermissionRecordApprovalResult } from '@pymodel/agent-core-v2/agent/permissionRules/permissionRulesOps';
-import type { RuntimeSetBinding } from '@pymodel/agent-core-v2/agent/runtimeBinding/runtimeBindingOps';
-import type {
-  DynamicWorkflowModeEnter,
-  DynamicWorkflowModeExit,
-} from '@pymodel/agent-core-v2/features/dynamic_workflow/dynamicWorkflowOps';
+import type { EnvironmentSetBinding } from '@pymodel/agent-core-v2/agent/environmentBinding/environmentBindingOps';
+import type { DynamicWorkflowModeEnter, DynamicWorkflowModeExit } from '@pymodel/agent-core-v2/features/dynamic_workflow/dynamicWorkflowOps';
 import type { TowerModeEnter, TowerModeExit } from '@pymodel/agent-core-v2/features/tower/towerOps';
 import type { ToolsUpdateStore } from '@pymodel/agent-core-v2/features/todo/todoOps';
 
@@ -199,6 +198,8 @@ export type AgentRecord =
   | WireRecordOf<'mcp.server_failed', McpServerFailed>
   | WireRecordOf<'mcp.server_failure_resolved', McpServerFailureResolved>
   | WireRecordOf<'mcp.tools_discovered', McpToolsDiscovered>
+  | WireRecordOf<'tool_select.initialized', ToolSelectInitialized>
+  | WireRecordOf<'tool_select.tools_changed', ToolSelectToolsChanged>
   | WireRecordOf<'permission.record_approval_result', PermissionRecordApprovalResult>
   | WireRecordOf<'permission.set_mode', PermissionSetMode>
   | WireRecordOf<'plan_mode.cancel', PlanModeCancel>
@@ -211,7 +212,7 @@ export type AgentRecord =
   | WireRecordOf<'prompt.accepted', PromptAcceptedRecord>
   | WireRecordOf<'prompt.completed', PromptCompleted>
   | WireRecordOf<'prompt.steered', PromptSteered>
-  | WireRecordOf<'runtime.set_binding', RuntimeSetBinding>
+  | WireRecordOf<'environment.set_binding', EnvironmentSetBinding>
   | WireRecordOf<'subagent.cancelled', SubagentCancelled>
   | WireRecordOf<'subagent.completed', SubagentCompleted>
   | WireRecordOf<'subagent.failed', SubagentFailed>

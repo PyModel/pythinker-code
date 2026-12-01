@@ -8,6 +8,12 @@ type FetchMock = (
   init?: Parameters<typeof fetch>[1],
 ) => Promise<Response>;
 
+function fetchInputUrl(input: Parameters<typeof fetch>[0]): string {
+  if (typeof input === 'string') return input;
+  if (input instanceof URL) return input.href;
+  return input.url;
+}
+
 function makeRefreshHost(initial: PythinkerConfigShape): {
   current: () => PythinkerConfigShape;
   removeProvider: ReturnType<typeof vi.fn<(providerId: string) => Promise<PythinkerConfigShape>>>;
@@ -118,5 +124,438 @@ describe('refreshProviderModels', () => {
       expect(host.current().defaultModel).toBeUndefined();
       expect(host.current().thinking).toBeUndefined();
     });
+  });
+
+  it('adds custom-registry providers that appear under an existing source URL', async () => {
+    const registryUrl = 'https://registry.example.test/v1/models/api.json';
+    const apiKey = 'sk-test-token';
+    const source = { kind: 'apiJson', url: registryUrl, apiKey };
+    const host = makeRefreshHost({
+      providers: {
+        a: {
+          type: 'openai',
+          baseUrl: 'https://a.example.test/v1',
+          apiKey,
+          source,
+        },
+      },
+      models: {
+        'a/m1': {
+          provider: 'a',
+          model: 'm1',
+          maxContextSize: 131072,
+          capabilities: ['tool_use'],
+          displayName: 'm1',
+        },
+      },
+      telemetry: true,
+    } as unknown as PythinkerConfigShape);
+
+    const fetchMock = vi.fn<FetchMock>(async (input, init) => {
+      expect(fetchInputUrl(input)).toBe(registryUrl);
+      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer sk-test-token');
+      return new Response(
+        JSON.stringify({
+          a: {
+            id: 'a',
+            name: 'Provider A',
+            api: 'https://a.example.test/v1',
+            type: 'openai',
+            models: { m1: { id: 'm1' } },
+          },
+          b: {
+            id: 'b',
+            name: 'Provider B',
+            api: 'https://b.example.test/v1',
+            type: 'openai',
+            models: { m1: { id: 'm1' } },
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await refreshProviderModels({
+      getConfig: async () => host.current(),
+      removeProvider: host.removeProvider,
+      setConfig: host.setConfig,
+    });
+
+    expect(result.failed).toEqual([]);
+    expect(result.unchanged).toEqual(['a']);
+    expect(result.changed).toEqual([
+      {
+        providerId: 'b',
+        providerName: 'Provider B',
+        added: 1,
+        removed: 0,
+      },
+    ]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(host.removeProvider).not.toHaveBeenCalled();
+    expect(host.setConfig).toHaveBeenCalledTimes(1);
+    expect(Object.keys(host.current().providers).toSorted()).toEqual(['a', 'b']);
+    expect(host.current().providers['b']).toMatchObject({
+      type: 'openai',
+      baseUrl: 'https://b.example.test/v1',
+      apiKey,
+      source,
+    });
+    expect(host.current().models?.['b/m1']).toEqual({
+      provider: 'b',
+      model: 'm1',
+      maxContextSize: 131072,
+      capabilities: ['tool_use'],
+      displayName: 'm1',
+    });
+  });
+
+  it('removes custom-registry providers that disappear from an existing source URL', async () => {
+    const registryUrl = 'https://registry.example.test/v1/models/api.json';
+    const apiKey = 'sk-test-token';
+    const source = { kind: 'apiJson', url: registryUrl, apiKey };
+    const host = makeRefreshHost({
+      providers: {
+        a: {
+          type: 'openai',
+          baseUrl: 'https://a.example.test/v1',
+          apiKey,
+          source,
+        },
+        b: {
+          type: 'openai',
+          baseUrl: 'https://b.example.test/v1',
+          apiKey,
+          source,
+        },
+      },
+      models: {
+        'a/m1': {
+          provider: 'a',
+          model: 'm1',
+          maxContextSize: 131072,
+          capabilities: ['tool_use'],
+          displayName: 'm1',
+        },
+        'b/m1': {
+          provider: 'b',
+          model: 'm1',
+          maxContextSize: 131072,
+          capabilities: ['tool_use'],
+          displayName: 'm1',
+        },
+        'my-b': {
+          provider: 'b',
+          model: 'm1',
+          maxContextSize: 131072,
+          capabilities: ['tool_use'],
+          displayName: 'My B',
+        },
+      },
+      defaultModel: 'my-b',
+      thinking: { enabled: true },
+      telemetry: true,
+    } as unknown as PythinkerConfigShape);
+
+    const fetchMock = vi.fn<FetchMock>(async (input, init) => {
+      expect(fetchInputUrl(input)).toBe(registryUrl);
+      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer sk-test-token');
+      return new Response(
+        JSON.stringify({
+          a: {
+            id: 'a',
+            name: 'Provider A',
+            api: 'https://a.example.test/v1',
+            type: 'openai',
+            models: { m1: { id: 'm1' } },
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await refreshProviderModels({
+      getConfig: async () => host.current(),
+      removeProvider: host.removeProvider,
+      setConfig: host.setConfig,
+    });
+
+    expect(result.failed).toEqual([]);
+    expect(result.unchanged).toEqual(['a']);
+    expect(result.changed).toEqual([
+      {
+        providerId: 'b',
+        providerName: 'b',
+        added: 0,
+        removed: 1,
+      },
+    ]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(host.removeProvider).toHaveBeenCalledWith('b');
+    expect(host.setConfig).toHaveBeenCalledTimes(1);
+    expect(Object.keys(host.current().providers)).toEqual(['a']);
+    expect(host.current().models?.['a/m1']).toBeDefined();
+    expect(host.current().models?.['b/m1']).toBeUndefined();
+    expect(host.current().models?.['my-b']).toBeUndefined();
+    expect(host.current().defaultModel).toBeUndefined();
+    expect(host.current().thinking).toBeUndefined();
+  });
+
+  it('coalesces duplicate custom-registry source URLs without reporting config-only changes', async () => {
+    const registryUrl = 'https://registry.example.test/v1/models/api.json';
+    const oldSource = { kind: 'apiJson', url: registryUrl, apiKey: 'sk-old-token' };
+    const newSource = { kind: 'apiJson', url: registryUrl, apiKey: 'sk-new-token' };
+    const host = makeRefreshHost({
+      providers: {
+        a: {
+          type: 'openai',
+          baseUrl: 'https://a.example.test/v1',
+          apiKey: 'sk-old-token',
+          source: oldSource,
+        },
+        b: {
+          type: 'openai',
+          baseUrl: 'https://b.example.test/v1',
+          apiKey: 'sk-new-token',
+          source: newSource,
+        },
+      },
+      models: {
+        'a/m1': {
+          provider: 'a',
+          model: 'm1',
+          maxContextSize: 131072,
+          capabilities: ['tool_use'],
+          displayName: 'm1',
+        },
+        'b/m1': {
+          provider: 'b',
+          model: 'm1',
+          maxContextSize: 131072,
+          capabilities: ['tool_use'],
+          displayName: 'm1',
+        },
+      },
+      telemetry: true,
+    } as unknown as PythinkerConfigShape);
+
+    const fetchMock = vi.fn<FetchMock>(async (input, init) => {
+      expect(fetchInputUrl(input)).toBe(registryUrl);
+      const authorization = new Headers(init?.headers).get('authorization');
+      if (authorization === 'Bearer sk-old-token') {
+        return new Response(JSON.stringify({ message: 'expired token' }), {
+          status: 401,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      expect(authorization).toBe('Bearer sk-new-token');
+      return new Response(
+        JSON.stringify({
+          a: {
+            id: 'a',
+            name: 'Provider A',
+            api: 'https://a.example.test/v1',
+            type: 'openai',
+            models: { m1: { id: 'm1' } },
+          },
+          b: {
+            id: 'b',
+            name: 'Provider B',
+            api: 'https://b.example.test/v1',
+            type: 'openai',
+            models: { m1: { id: 'm1' }, m2: { id: 'm2' } },
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await refreshProviderModels({
+      getConfig: async () => host.current(),
+      removeProvider: host.removeProvider,
+      setConfig: host.setConfig,
+    });
+
+    expect(result.failed).toEqual([]);
+    expect(result.unchanged).toEqual(['a']);
+    expect(result.changed).toEqual([
+      {
+        providerId: 'b',
+        providerName: 'Provider B',
+        added: 1,
+        removed: 0,
+      },
+    ]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(host.removeProvider).toHaveBeenCalledWith('a');
+    expect(host.removeProvider).toHaveBeenCalledWith('b');
+    expect(host.setConfig).toHaveBeenCalledTimes(1);
+    expect(host.current().providers['a']?.['source']).toEqual(newSource);
+    expect(host.current().providers['b']?.['source']).toEqual(newSource);
+    expect(host.current().providers['a']?.apiKey).toBe('sk-new-token');
+    expect(host.current().providers['b']?.apiKey).toBe('sk-new-token');
+    expect(host.current().models?.['b/m2']).toEqual({
+      provider: 'b',
+      model: 'm2',
+      maxContextSize: 131072,
+      capabilities: ['tool_use'],
+      displayName: 'm2',
+    });
+  });
+
+  it('ignores user-defined aliases when custom-registry metadata is unchanged', async () => {
+    const registryUrl = 'https://registry.example.test/v1/models/api.json';
+    const providerId = 'example_chat-completions';
+    const modelId = 'reasoner-pro';
+    const modelAlias = `${providerId}/${modelId}`;
+    const userAlias = 'my-reasoner';
+    const richCapabilities = ['tool_use', 'thinking', 'image_in'];
+    const userAliasModel = {
+      provider: providerId,
+      model: modelId,
+      maxContextSize: 262144,
+      capabilities: ['tool_use'],
+      displayName: 'My Reasoner',
+    };
+    const host = makeRefreshHost({
+      providers: {
+        [providerId]: {
+          type: 'openai',
+          baseUrl: 'https://api.example.test/v1',
+          apiKey: 'sk-test-token',
+          source: { kind: 'apiJson', url: registryUrl, apiKey: 'sk-test-token' },
+        },
+      },
+      models: {
+        [modelAlias]: {
+          provider: providerId,
+          model: modelId,
+          maxContextSize: 262144,
+          maxOutputSize: 262144,
+          capabilities: richCapabilities,
+          displayName: 'Reasoner Pro',
+        },
+        [userAlias]: userAliasModel,
+      },
+      defaultModel: userAlias,
+      thinking: { enabled: false },
+      telemetry: true,
+    } as unknown as PythinkerConfigShape);
+
+    const fetchMock = vi.fn<FetchMock>(async (input, init) => {
+      expect(fetchInputUrl(input)).toBe(registryUrl);
+      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer sk-test-token');
+      return new Response(
+        JSON.stringify({
+          [providerId]: {
+            id: providerId,
+            name: 'Example Chat Completions',
+            api: 'https://api.example.test/v1',
+            type: 'openai',
+            models: {
+              [modelId]: {
+                id: modelId,
+                name: 'Reasoner Pro',
+                limit: { context: 262144, output: 262144 },
+                tool_call: true,
+                reasoning: true,
+                modalities: { input: ['text', 'image'], output: ['text'] },
+              },
+            },
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await refreshProviderModels({
+      getConfig: async () => host.current(),
+      removeProvider: host.removeProvider,
+      setConfig: host.setConfig,
+    });
+
+    expect(result.failed).toEqual([]);
+    expect(result.changed).toEqual([]);
+    expect(result.unchanged).toEqual([providerId]);
+    expect(host.removeProvider).not.toHaveBeenCalled();
+    expect(host.setConfig).not.toHaveBeenCalled();
+    expect(host.current().models?.[userAlias]).toEqual(userAliasModel);
+    expect(host.current().defaultModel).toBe(userAlias);
+    expect(host.current().thinking?.enabled).toBe(false);
+  });
+
+  it('ignores field order when custom-registry metadata is unchanged', async () => {
+    const registryUrl = 'https://registry.example.test/v1/models/api.json';
+    const providerId = 'example_chat-completions';
+    const modelId = 'reasoner-pro';
+    const modelAlias = `${providerId}/${modelId}`;
+    // A config written before max_output_size existed gains the field at the
+    // end of the entry, after fields the registry places later.
+    const host = makeRefreshHost({
+      providers: {
+        [providerId]: {
+          source: { kind: 'apiJson', url: registryUrl, apiKey: 'sk-test-token' },
+          apiKey: 'sk-test-token',
+          baseUrl: 'https://api.example.test/v1',
+          type: 'openai',
+        },
+      },
+      models: {
+        [modelAlias]: {
+          provider: providerId,
+          model: modelId,
+          maxContextSize: 262144,
+          capabilities: ['tool_use', 'thinking'],
+          displayName: 'Reasoner Pro',
+          supportEfforts: ['low', 'high'],
+          maxOutputSize: 32768,
+        },
+      },
+      defaultModel: modelAlias,
+    } as unknown as PythinkerConfigShape);
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<FetchMock>(
+        async () =>
+          new Response(
+            JSON.stringify({
+              [providerId]: {
+                id: providerId,
+                name: 'Example Chat Completions',
+                api: 'https://api.example.test/v1',
+                type: 'openai',
+                models: {
+                  [modelId]: {
+                    id: modelId,
+                    name: 'Reasoner Pro',
+                    limit: { context: 262144, output: 32768 },
+                    tool_call: true,
+                    reasoning: true,
+                    support_efforts: ['low', 'high'],
+                  },
+                },
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+      ),
+    );
+
+    const result = await refreshProviderModels({
+      getConfig: async () => host.current(),
+      removeProvider: host.removeProvider,
+      setConfig: host.setConfig,
+    });
+
+    expect(result.failed).toEqual([]);
+    expect(result.changed).toEqual([]);
+    expect(result.unchanged).toEqual([providerId]);
+    expect(host.removeProvider).not.toHaveBeenCalled();
+    expect(host.setConfig).not.toHaveBeenCalled();
   });
 });

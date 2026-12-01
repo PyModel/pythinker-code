@@ -65,13 +65,31 @@ import type { Message, ToolDescription as Tool } from '@pymodel/agent-core-v2/hu
 import { createStaticCredentialProvider } from '@pymodel/agent-core-v2/human/credentials/credentials';
 import type { Model } from '@pymodel/agent-core-v2/llm-adapter/model/catalog';
 import { IModelCatalog } from '@pymodel/agent-core-v2/llm-adapter/model/catalog';
-import type {
-  ModelRequestInput,
-  ModelRequester,
-} from '@pymodel/agent-core-v2/llm-adapter/model/model-requester';
-import { ModelRequesterImpl } from '@pymodel/agent-core-v2/llm-adapter/model/model-requester-impl';
+import {
+  generateModel,
+  type ModelRequestEvent,
+  type ModelRequestInput,
+  type ModelRequestParams,
+} from '@pymodel/agent-core-v2/llm-adapter/model/generate';
 import { IProtocolAdapterRegistry } from '@pymodel/agent-core-v2/llm-adapter/protocol/protocol';
 import { ProtocolAdapterRegistry } from '@pymodel/agent-core-v2/llm-adapter/protocol/protocolAdapterRegistry';
+
+interface Requester {
+  readonly model: Model;
+  request(
+    input: ModelRequestInput,
+    signal?: AbortSignal,
+    params?: ModelRequestParams,
+  ): AsyncIterable<ModelRequestEvent>;
+}
+
+function createRequester(model: Model, registry: IProtocolAdapterRegistry): Requester {
+  return {
+    model,
+    request: (input, signal, params) =>
+      generateModel(registry.request(model, params), input, signal, params),
+  };
+}
 
 function assert(cond: boolean, message: string): asserts cond {
   if (!cond) throw new Error(`assertion failed: ${message}`);
@@ -205,7 +223,7 @@ interface Collected {
 }
 
 async function collect(
-  requester: ModelRequester,
+  requester: Requester,
   input: ModelRequestInput,
   signal?: AbortSignal,
 ): Promise<Collected> {
@@ -281,7 +299,7 @@ async function probeWireEncoding(): Promise<void> {
   const port = (server.address() as AddressInfo).port;
 
   const registry = new ProtocolAdapterRegistry();
-  const makeRequester = (providerType?: string): ModelRequester => {
+  const makeRequester = (providerType?: string): Requester => {
     const model: Model = {
       id: 'probe',
       name: 'probe-model',
@@ -296,7 +314,7 @@ async function probeWireEncoding(): Promise<void> {
       providerName: providerType ?? 'probe',
       credentialProvider: createStaticCredentialProvider('sk-probe'),
     };
-    return new ModelRequesterImpl(model, registry);
+    return createRequester(model, registry);
   };
 
   const input: ModelRequestInput = {
@@ -402,7 +420,7 @@ const SCENARIOS: readonly Scenario[] = [
   },
 ];
 
-async function step1Select(requester: ModelRequester, scenario: Scenario): Promise<Step1Outcome> {
+async function step1Select(requester: Requester, scenario: Scenario): Promise<Step1Outcome> {
   try {
     const result = await withTimeout(
       collect(requester, {
@@ -441,7 +459,7 @@ async function step1Select(requester: ModelRequester, scenario: Scenario): Promi
 }
 
 async function step2UseLoadedTool(
-  requester: ModelRequester,
+  requester: Requester,
   step1: Extract<Step1Outcome, { kind: 'selected' }>,
   scenario: Scenario,
 ): Promise<Step2Outcome> {
@@ -521,6 +539,7 @@ async function probeLivePythinkerProviders(): Promise<void> {
   try {
     await app.accessor.get(IConfigService).ready;
     const catalog = app.accessor.get(IModelCatalog);
+    const registry = app.accessor.get(IProtocolAdapterRegistry);
 
     const filter = process.env['PYTHINKER_SELECT_TOOLS_MODELS']?.split(',').map((s) => s.trim());
     const models = await catalog.listModels();
@@ -538,7 +557,7 @@ async function probeLivePythinkerProviders(): Promise<void> {
     for (const m of targets) {
       const model = catalog.get(m.model);
       const declared = model.capabilities.dynamically_loaded_tools === true;
-      const requester = catalog.getRequester(m.model);
+      const requester = createRequester(model, registry);
 
       for (const scenario of SCENARIOS) {
         const startedAt = Date.now();
@@ -691,7 +710,7 @@ async function probeTappedContext(): Promise<void> {
       const port = (server.address() as AddressInfo).port;
 
       try {
-        const tapped = new ModelRequesterImpl(
+        const tapped = createRequester(
           { ...model, baseUrl: `http://127.0.0.1:${String(port)}` },
           registry,
         );
@@ -738,5 +757,5 @@ try {
 }
 
 function oneLine(value: unknown): string {
-  return String(value).replaceAll(/\n/g, '').replaceAll(/\r/g, '');
+  return String(value).replaceAll('\n', '').replaceAll('\r', '');
 }

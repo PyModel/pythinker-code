@@ -17,7 +17,8 @@ import process from 'node:process';
 import { createPythinkerHarness, type Event } from '@pymodel/pythinker-code-sdk';
 import { describe, expect, test } from 'vitest';
 
-import { createPythinkerCodeHostIdentity, getVersion } from '#/cli/version';
+import { createPythinkerCodeHostIdentity } from '#/cli/host-identity';
+import { getVersion } from '#/cli/version';
 
 const DEFAULT_PROMPT = 'Reply with a single word: hi';
 const DEFAULT_WORKDIR = '/tmp/pythinker-e2e';

@@ -10,9 +10,6 @@ modules:
   - id: pythinker-web
     roots: [apps/pythinker-web/src]
     managed: false
-  - id: pythinker-inspect
-    roots: [apps/pythinker-inspect/src]
-    managed: false
   - id: desktop
     roots: [apps/desktop/src]
     managed: false

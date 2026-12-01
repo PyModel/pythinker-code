@@ -83,7 +83,6 @@
         ./apps/pythinker-web
         ./apps/vscode
         ./apps/desktop
-        ./apps/pythinker-inspect
         ./apps/vis
         ./apps/vis/server
         ./apps/vis/web
@@ -112,7 +111,6 @@
         "@pymodel/pythinker-web"
         "@pymodel/pythinker-desktop"
         "pythinker"
-        "@pymodel/pythinker-inspect"
         "@pymodel/vis"
         "@pymodel/vis-server"
         "@pymodel/vis-web"
@@ -167,7 +165,7 @@
               inherit (finalAttrs) pname version src pnpmWorkspaces;
               inherit pnpm;
               fetcherVersion = 3;
-              hash = "sha256-T+O45XF2J4hGVtodTuAXNpjnoqsV/tmuHbJw83Kgwos=";
+              hash = "sha256-e1xxpiUf/aM6TfBpP6jtZRCe7RLAtLPtnHYCvrnPEyw=";
             };
 
             nativeBuildInputs = [

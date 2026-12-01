@@ -5,6 +5,10 @@ import { join } from 'pathe';
 
 import { abortable } from '#/_base/utils/abort';
 import { ErrorCodes, Error2 } from '#/errors';
+import { LOCAL_ENVIRONMENT_ID, type Environment } from '#/environment/environment';
+import { getShareBinRgPath, isRemoteEnvironment, shareBinRgPath } from '#/environment/shareBinRg';
+
+export { getShareBinRgPath } from '#/environment/shareBinRg';
 
 export type RgResolutionSource = 'system-path' | 'vendor' | 'share-bin-cached';
 
@@ -21,6 +25,7 @@ export interface EnsureRgPathOptions {
   readonly shareDir?: string | undefined;
   readonly signal?: AbortSignal | undefined;
   readonly allowCachedFallback?: boolean;
+  readonly environment?: Environment | undefined;
 }
 
 function rgBinaryName(): string {
@@ -31,10 +36,6 @@ function getShareDir(): string {
   const override = process.env['PYTHINKER_CODE_HOME'];
   if (override !== undefined && override !== '') return override;
   return join(homedir(), '.pythinker-code');
-}
-
-export function getShareBinRgPath(): string {
-  return join(getShareDir(), 'bin', rgBinaryName());
 }
 
 function throwIfAborted(signal: AbortSignal | undefined): void {
@@ -48,6 +49,11 @@ export async function ensureRgPath(
   options: EnsureRgPathOptions = {},
 ): Promise<RgResolution> {
   throwIfAborted(options.signal);
+  const environment = options.environment;
+  if (environment !== undefined && environment.identity.environmentId !== LOCAL_ENVIRONMENT_ID) {
+    const resolution = ensureRemoteRgPath(probe, environment, options);
+    return options.signal === undefined ? resolution : abortable(resolution, options.signal);
+  }
   const shareDir = options.shareDir ?? getShareDir();
   const resolution = resolveRgPath(probe, shareDir, options);
   return options.signal === undefined ? resolution : abortable(resolution, options.signal);
@@ -62,6 +68,43 @@ async function resolveRgPath(
   if (existing !== undefined) return existing;
   throwIfAborted(options.signal);
   throw new Error2(ErrorCodes.OS_FS_UNAVAILABLE, 'ripgrep (rg) is not available on PATH');
+}
+
+const remoteRgResolutions = new Map<string, Promise<RgResolution>>();
+
+function ensureRemoteRgPath(
+  probe: RgProbe,
+  environment: Environment,
+  options: EnsureRgPathOptions,
+): Promise<RgResolution> {
+  const key = `${environment.identity.environmentId} ${environment.identity.generation}`;
+  let pending = remoteRgResolutions.get(key);
+  if (pending === undefined) {
+    pending = resolveRemoteRgPath(probe, environment, options).catch((error: unknown) => {
+      remoteRgResolutions.delete(key);
+      throw error;
+    });
+    remoteRgResolutions.set(key, pending);
+  }
+  return pending;
+}
+
+async function resolveRemoteRgPath(
+  probe: RgProbe,
+  environment: Environment,
+  options: EnsureRgPathOptions,
+): Promise<RgResolution> {
+  throwIfAborted(options.signal);
+  const system = await probe.exec(['rg', '--version']).catch(() => ({ exitCode: -1 }));
+  if (system.exitCode === 0) return { path: 'rg', source: 'system-path' };
+  if (options.allowCachedFallback !== true) {
+    throw new Error2(ErrorCodes.OS_FS_UNAVAILABLE, 'ripgrep (rg) is not available on PATH');
+  }
+  throwIfAborted(options.signal);
+  const binPath = shareBinRgPath(environment);
+  const cached = await probe.exec([binPath, '--version']).catch(() => ({ exitCode: -1 }));
+  if (cached.exitCode === 0) return { path: binPath, source: 'share-bin-cached' };
+  throw new Error2(ErrorCodes.OS_FS_UNAVAILABLE, `ripgrep (rg) is not available on PATH or at ${binPath}`);
 }
 
 export async function findExistingRg(
@@ -107,9 +150,24 @@ async function isExecutableFile(path: string): Promise<boolean> {
   }
 }
 
-export function rgUnavailableMessage(cause: unknown): string {
+export function rgUnavailableMessage(cause: unknown, environment?: Environment): string {
   const detail =
     cause instanceof Error ? cause.message : typeof cause === 'string' ? cause : 'unknown error';
+  if (isRemoteEnvironment(environment)) {
+    const shareBin = shareBinRgPath(environment);
+    return (
+      `ripgrep (rg) is not available on environment "${environment.identity.environmentId}" .\n` +
+      `\n` +
+      `Error: ${detail}\n` +
+      `\n` +
+      `Fix options (install on the target):\n` +
+      `  macOS:   brew install ripgrep\n` +
+      `  Ubuntu:  sudo apt-get install ripgrep\n` +
+      `  Other:   https://github.com/BurntSushi/ripgrep#installation\n` +
+      `\n` +
+      `Alternatively, drop a static rg binary at ${shareBin} on the target`
+    );
+  }
   const shareBin = getShareBinRgPath();
   return (
     `ripgrep (rg) is not available.\n` +

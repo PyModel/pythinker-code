@@ -35,7 +35,8 @@ import { resolveCommandPath } from '#/utils/process/resolve-command';
 import type { CLIOptions } from './options';
 import { resolveAgentProfileSelection } from './agent-selection';
 import { createCliTelemetryBootstrap, initializeCliTelemetry } from './telemetry';
-import { createPythinkerCodeHostIdentity } from './version';
+import { detectNativeInstall } from './update/source';
+import { createPythinkerCodeHostIdentity } from './host-identity';
 
 export async function runShell(
   opts: CLIOptions,
@@ -65,6 +66,7 @@ export async function runShell(
     withContext: withTelemetryContext,
     setContext: setTelemetryContext,
   };
+  let tui!: PythinkerTUI;
   const harnessOptions: PythinkerHarnessOptions = {
     homeDir: telemetryBootstrap.homeDir,
     identity: createPythinkerCodeHostIdentity(version),
@@ -83,6 +85,15 @@ export async function runShell(
         outcome: 'error',
         reason: 'reason' in outcome ? outcome.reason : 'kind' in outcome ? outcome.kind : 'error',
       });
+    },
+    sshPassword: {
+      prompt: (environmentId) => tui.promptSshPassword(environmentId),
+      // ssh runs this as SSH_ASKPASS; `src/main.ts` recognises the askpass
+      // environment before argv, so re-entering this binary (SEA) or this
+      // script under the same node flags (npm / tsx dev) lands in the helper.
+      askpassCommand: detectNativeInstall()
+        ? [process.execPath]
+        : [process.execPath, ...process.execArgv, process.argv[1]!],
     },
     sessionStartedProperties: { yolo: opts.yolo, auto: opts.auto, plan: opts.plan, afk: false },
   };
@@ -133,7 +144,7 @@ export async function runShell(
   // Resolve --agent/--agent-file once for the startup session; validateOptions
   // has already rejected them alongside --session/--continue.
   const agentProfile = await resolveAgentProfileSelection(opts, workDir);
-  const tui = new PythinkerTUI(harness, {
+  tui = new PythinkerTUI(harness, {
     cliOptions: opts,
     agentProfile,
     additionalDirs: opts.addDirs?.length ? opts.addDirs : undefined,

@@ -28,7 +28,7 @@ import type { Command } from 'commander';
 import { CLI_SHUTDOWN_TIMEOUT_MS, CLI_UI_MODE } from '#/constant/app';
 import { createCliTelemetryBootstrap, initializeCliTelemetry } from '#/cli/telemetry';
 import { detectInstallSource } from '#/cli/update/source';
-import { createPythinkerCodeHostIdentity } from '#/cli/version';
+import { createPythinkerCodeHostIdentity } from '#/cli/host-identity';
 import { detectShellEnvironment } from '#/utils/process/shell-env';
 
 import { isPythinkerV2Enabled } from '../experimental-v2';

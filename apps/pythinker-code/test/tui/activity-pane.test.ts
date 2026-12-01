@@ -29,6 +29,7 @@ function makeStartupInput(): PythinkerTUIStartupInput {
       skillsDirs: [],
       agent: undefined,
       agentFiles: [],
+      environment: undefined,
     },
     tuiConfig: {
       theme: 'dark',

@@ -46,7 +46,7 @@ import {
   type AuthenticationMethod,
   type PlatformSelectorProvider,
 } from '../components/dialogs/platform-selector';
-import { createPythinkerCodeUserAgent } from '#/cli/version';
+import { createPythinkerCodeUserAgent } from '#/cli/host-identity';
 import { fetchCatalogOrBuiltIn } from '#/utils/catalog-fetch';
 import { formatErrorMessage } from '#/tui/utils/event-payload';
 import type { SlashCommandHost } from './dispatch';
@@ -195,6 +195,48 @@ export function promptLogoutProviderSelection(
   });
 }
 
+export type FeedbackAttachmentLevel = 'none' | 'logs' | 'logs+codebase';
+
+const FEEDBACK_ATTACHMENT_OPTIONS: readonly ChoiceOption[] = [
+  { value: 'none', label: 'No attachment', description: 'Text feedback only' },
+  {
+    value: 'logs',
+    label: 'Logs only',
+    description: 'Upload wire events and diagnostic logs from this session',
+  },
+  {
+    value: 'logs+codebase',
+    label: 'Logs + codebase',
+    description:
+      'Include your codebase for deeper diagnosis. Sensitive files are automatically excluded — e.g. .env, config files, secret keys. We use attachments only for diagnosis and never share them.',
+    descriptionTone: 'warning',
+  },
+];
+
+export function promptFeedbackAttachment(
+  host: SlashCommandHost,
+  excludeCodebase = false,
+): Promise<FeedbackAttachmentLevel | undefined> {
+  const options = excludeCodebase
+    ? FEEDBACK_ATTACHMENT_OPTIONS.filter((option) => option.value !== 'logs+codebase')
+    : FEEDBACK_ATTACHMENT_OPTIONS;
+  return new Promise((resolve) => {
+    const picker = new ChoicePickerComponent({
+      title: 'Share diagnostic info to help us investigate?',
+      options,
+      onSelect: (value) => {
+        host.restoreEditor();
+        resolve(value as FeedbackAttachmentLevel);
+      },
+      onCancel: () => {
+        host.restoreEditor();
+        resolve(undefined);
+      },
+    });
+    host.mountEditorReplacement(picker);
+  });
+}
+
 export function promptApiKey(
   host: SlashCommandHost,
   platformName: string,
@@ -211,6 +253,28 @@ export function promptApiKey(
         resolve(result.kind === 'ok' ? result.value : undefined);
       },
       options,
+    );
+    host.mountEditorReplacement(dialog, undefined, () => {
+      resolve(undefined);
+    });
+  }).finally(releaseAuthBlock);
+}
+
+export function promptSshPassword(host: SlashCommandHost, environmentId: string): Promise<string | undefined> {
+  const releaseAuthBlock = host.beginAuthBlock();
+  return new Promise<string | undefined>((resolve) => {
+    const dialog = new ApiKeyInputDialogComponent(
+      environmentId,
+      ['The password is used only in this process and is never saved.'],
+      (result: ApiKeyInputResult) => {
+        host.restoreEditor();
+        resolve(result.kind === 'ok' ? result.value : undefined);
+      },
+      {
+        title: `Enter SSH password for ${environmentId}`,
+        emptyHint: 'SSH password cannot be empty.',
+        trimValue: false,
+      },
     );
     host.mountEditorReplacement(dialog, undefined, () => {
       resolve(undefined);
@@ -382,46 +446,6 @@ export function promptFeedbackInput(host: SlashCommandHost): Promise<FeedbackPro
       resolve(result.kind === 'ok' ? { value: result.value } : undefined);
     });
     host.mountEditorReplacement(dialog, undefined, () => {
-      resolve(undefined);
-    });
-  });
-}
-
-export type FeedbackAttachmentLevel = 'none' | 'logs' | 'logs+codebase';
-
-const FEEDBACK_ATTACHMENT_OPTIONS: readonly ChoiceOption[] = [
-  { value: 'none', label: 'No attachment', description: 'Text feedback only' },
-  {
-    value: 'logs',
-    label: 'Logs only',
-    description: 'Upload wire events and diagnostic logs from this session',
-  },
-  {
-    value: 'logs+codebase',
-    label: 'Logs + codebase',
-    description:
-      'Include your codebase for deeper diagnosis. Sensitive files are automatically excluded — e.g. .env, config files, secret keys. We use attachments only for diagnosis and never share them.',
-    descriptionTone: 'warning',
-  },
-];
-
-export function promptFeedbackAttachment(
-  host: SlashCommandHost,
-): Promise<FeedbackAttachmentLevel | undefined> {
-  return new Promise((resolve) => {
-    const picker = new ChoicePickerComponent({
-      title: 'Share diagnostic info to help us investigate?',
-      options: FEEDBACK_ATTACHMENT_OPTIONS,
-      onSelect: (value) => {
-        host.restoreEditor();
-        resolve(value as FeedbackAttachmentLevel);
-      },
-      onCancel: () => {
-        host.restoreEditor();
-        resolve(undefined);
-      },
-    });
-    host.mountEditorReplacement(picker, undefined, () => {
       resolve(undefined);
     });
   });

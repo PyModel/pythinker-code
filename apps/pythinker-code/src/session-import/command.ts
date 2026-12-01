@@ -4,7 +4,7 @@ import { ProcessTerminal, TuiMainScreen } from '@pymodel/pi-tui';
 import type { Command } from 'commander';
 
 import { createCliTelemetryBootstrap } from '#/cli/telemetry';
-import { createPythinkerCodeHostIdentity } from '#/cli/version';
+import { createPythinkerCodeHostIdentity } from '#/cli/host-identity';
 
 import { importBudget, importSessions, scanImportableSessions, sourceHomes } from './run-import';
 import { ImportSessionsScreenComponent } from './screen';
