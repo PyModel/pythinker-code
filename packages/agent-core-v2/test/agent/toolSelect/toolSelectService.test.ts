@@ -688,6 +688,21 @@ describe('AgentToolSelectService S0 baseline (gate closed)', () => {
     expect(reminded[0]?.origin).toEqual({ kind: 'injection', variant: DYNAMIC_TOOL_SCHEMA_VARIANT });
   });
 
+  it('fails instead of claiming a load when the context has no reminder channel', async () => {
+    const h = createHarness();
+    registerMcp(h, new StubMcpTool(MCP_ALPHA));
+    const selectTools = h.ix.createInstance(SelectToolsTool);
+    const execution = selectTools.resolveExecution({ names: [MCP_ALPHA] });
+    if (execution.isError === true) throw new Error('expected a runnable execution');
+    expect(
+      await execution.execute({ turnId: 1, toolCallId: 'call-1', signal: new AbortController().signal }),
+    ).toEqual({
+      output:
+        'Cannot load tools: the execution context has no reminder channel, so the tool definitions were not delivered.',
+      isError: true,
+    });
+  });
+
   it('resolver strips dynamic context and chooses explicit, inline, or no tools by capability', async () => {
     const h = createHarness();
     registerMcp(h, new StubMcpTool(MCP_ALPHA));

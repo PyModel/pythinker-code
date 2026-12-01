@@ -3329,13 +3329,16 @@ describe('global search switched off', () => {
         domain === DATABASE_SECTION ? { globalSearch: enabled, search: false } : undefined,
     } as unknown as IConfigService;
     const service = new GlobalSearchService(staticIndex([]), makeBootstrap(home!), noopLog, config);
+    services.push(service);
     service.syncDebounceMs = 0;
 
+    await expect(service.reindex()).rejects.toMatchObject({ reason: 'index_unavailable' });
     await expect(service.search({ query: 'anything' })).rejects.toMatchObject({
       reason: 'index_unavailable',
     });
 
     enabled = true;
+    await expect(service.reindex()).resolves.toMatchObject({ sessions: 0, documents: 0 });
     await expect(service.search({ query: 'anything' })).resolves.toMatchObject({ items: [] });
   });
 
