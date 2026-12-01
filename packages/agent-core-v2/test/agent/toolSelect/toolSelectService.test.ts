@@ -1607,7 +1607,8 @@ describe('AgentToolSelectService loadable-tools announcements', () => {
     registration.dispose();
     h.eventBus.publish(new TurnStarted({ agentId: 'main', turnId: 100, origin: { kind: 'user' } }));
     const removed = await announce(h);
-    expect(removed).toContain(`<tools_removed>\n${MCP_ALPHA}\n</tools_removed>`);
+    expect(removed).toContain('<tools_removed>');
+    expect(removed).toContain(MCP_ALPHA);
     expect(removed).toContain('No tools are currently available for dynamic loading in this session.');
 
     h.eventBus.publish(new TurnStarted({ agentId: 'main', turnId: 101, origin: { kind: 'user' } }));
@@ -1624,8 +1625,28 @@ describe('AgentToolSelectService loadable-tools announcements', () => {
     alpha.dispose();
     h.eventBus.publish(new TurnStarted({ agentId: 'main', turnId: 99, origin: { kind: 'user' } }));
     const removed = await announce(h);
-    expect(removed).toContain(`<tools_removed>\n${MCP_ALPHA}\n</tools_removed>`);
+    expect(removed).toContain('<tools_removed>');
+    expect(removed).toContain(MCP_ALPHA);
+    expect(removed).toContain(MCP_BETA);
     expect(removed).toContain('No tools are currently available for dynamic loading in this session.');
+  });
+
+  it('re-announces a tool after policy denial and reactivation in the delta path', async () => {
+    const h = createHarness();
+    registerMcp(h, new StubMcpTool(MCP_ALPHA));
+    const beta = registerMcp(h, new StubMcpTool(MCP_BETA));
+    await announce(h);
+
+    activeToolNames = new Set([MCP_BETA]);
+    beta.dispose();
+    h.eventBus.publish(new TurnStarted({ agentId: 'main', turnId: 99, origin: { kind: 'user' } }));
+    const denied = await announce(h);
+    expect(denied).toContain('<tools_removed>');
+    expect(denied).toContain(MCP_ALPHA);
+
+    activeToolNames = new Set([MCP_ALPHA]);
+    const restored = await announce(h);
+    expect(restored).toContain(`<tools_added>\n${MCP_ALPHA}\n</tools_added>`);
   });
 
   it('does not call a partial removal an empty set', async () => {

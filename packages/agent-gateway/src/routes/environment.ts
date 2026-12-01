@@ -1,6 +1,9 @@
 import {
   Error2,
   ErrorCodes,
+  IAgentEnvironmentBindingService,
+  IAgentLifecycleService,
+  MAIN_AGENT_ID,
   IEnvironmentDeclarationService,
   ISessionContext,
   ISessionWorkdir,
@@ -53,14 +56,16 @@ export function registerEnvironmentRoutes(app: EnvironmentRouteHost, core: Scope
     async (req, reply) => {
       try {
         const session = await resolveSession(core, req.params.session_id);
-        const workdir = session.accessor.get(ISessionWorkdir);
         const context = session.accessor.get(ISessionContext);
-        reply.send(
-          okEnvelope(
-            toResponse({ environmentId: workdir.environmentId, cwd: workdir.cwd }, context.workspaceId),
-            req.id,
-          ),
-        );
+        const main = session.accessor.get(IAgentLifecycleService).handleOf(MAIN_AGENT_ID);
+        let binding: EnvironmentBinding;
+        if (main !== undefined) {
+          binding = main.accessor.get(IAgentEnvironmentBindingService).current;
+        } else {
+          const workdir = session.accessor.get(ISessionWorkdir);
+          binding = { environmentId: workdir.environmentId, cwd: workdir.cwd };
+        }
+        reply.send(okEnvelope(toResponse(binding, context.workspaceId), req.id));
       } catch (error) {
         sendEnvironmentRouteError(reply, req.id, error);
       }

@@ -213,13 +213,28 @@ export class AgentToolSelectService extends Service implements IAgentToolSelectS
     const loadable = state.current.filter(
       (info) => this.isDynamicallyLoadable(info) && this.toolPolicy.isToolActive(info.name, info.source),
     );
+    const loadableNames = new Set(loadable.map((tool) => tool.name));
+    const announced = foldAnnouncedToolNames(this.context.get());
+    const added = change.added.filter((tool) => loadableNames.has(tool.name));
+    const removed = [
+      ...change.removed,
+      ...[...announced]
+        .filter((name) => !loadableNames.has(name) && !change.removed.some((tool) => tool.name === name))
+        .flatMap((name) => {
+          const tool =
+            state.current.find((entry) => entry.name === name) ??
+            change.added.find((entry) => entry.name === name);
+          return tool === undefined ? [] : [tool];
+        }),
+    ];
+    if (added.length === 0 && removed.length === 0) return undefined;
     return {
-      content: renderDeltaAnnouncement(change.added, change.removed, loadable),
+      content: renderDeltaAnnouncement(added, removed, loadable),
       disclosure: {
         kind: 'delta',
         revision: lastRevision + 1,
-        added: change.added,
-        removed: change.removed,
+        added,
+        removed,
       },
     };
   }
