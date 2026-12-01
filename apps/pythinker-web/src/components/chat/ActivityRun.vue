@@ -101,8 +101,9 @@ const status = computed<RunStatus>(() => {
   return 'done';
 });
 
-// Running runs start open; settled runs start closed.
-const open = ref(status.value === 'running');
+// Lower the work section: thinking and tool activity start folded. The header
+// still shows the live status and clause summary; the user opens the body.
+const open = ref(false);
 const expanded = computed(() => open.value);
 
 const pinScroll = inject<(el: HTMLElement) => void>('pinScroll', () => undefined);
@@ -127,7 +128,6 @@ watch(
   status,
   (value, previous) => {
     if (value === 'running') {
-      if (previous !== undefined && previous !== 'running') open.value = true;
       if (startedAtMs === null) startedAtMs = Date.now();
       settledElapsedMs.value = undefined;
       nowMs.value = Date.now();
