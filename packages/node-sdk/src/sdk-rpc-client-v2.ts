@@ -1536,19 +1536,21 @@ export class SDKRpcClientV2 extends SDKRpcClientBase {
         );
       }
     }
+    const mainAgentBinding =
+      !isRemoteEnvironment(input.environmentId) && input.agentProfile === undefined
+        ? undefined
+        : {
+            profile: input.agentProfile ?? DEFAULT_AGENT_PROFILE_NAME,
+            model: input.model,
+            thinking: input.thinking,
+          };
     const handle = await this.engineAccessor.get(ISessionManager).create({
       sessionId: input.id,
       workDir,
       additionalDirs: input.additionalDirs,
       environmentId: input.environmentId,
       environmentCwd: input.environmentCwd,
-      mainAgentBinding: !isRemoteEnvironment(input.environmentId)
-        ? undefined
-        : {
-            profile: DEFAULT_AGENT_PROFILE_NAME,
-            model: input.model,
-            thinking: input.thinking,
-          },
+      mainAgentBinding,
     });
     // Wired before the optional main-agent materialization so a profile-bind
     // warning (oversized AGENTS.md) reaches the listeners like v1's create.
@@ -2039,10 +2041,11 @@ export class SDKRpcClientV2 extends SDKRpcClientBase {
       throw new PythinkerError(ErrorCodes.AGENT_NOT_FOUND, 'Main agent was not found');
     }
     const profile = agent.accessor.get(IAgentProfileService);
-    if (binding !== undefined || profile.data().profileName === undefined) {
+    const current = profile.data();
+    if (binding !== undefined || current.profileName === undefined) {
       try {
         await profile.bind({
-          profile: DEFAULT_AGENT_PROFILE_NAME,
+          profile: current.profileName ?? DEFAULT_AGENT_PROFILE_NAME,
           model: binding?.model,
           thinking: binding?.thinking,
         });

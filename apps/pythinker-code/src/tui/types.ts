@@ -48,8 +48,6 @@ export interface AppState {
   /** Resolved profile name from --agent/--agent-file, carried to the
    * lazy-created first session when the TUI starts session-less. */
   agentProfile?: string;
-  /** Raw --agent-file paths, passed to session creation alongside `agentProfile`. */
-  agentFiles?: readonly string[];
   /** 'bash' when the editor is in `!` shell-command mode. */
   inputMode: 'prompt' | 'bash';
   dynamicWorkflowMode: boolean;
@@ -356,8 +354,6 @@ export interface TUIStartupOptions {
   readonly additionalDirs?: readonly string[];
   /** Resolved profile name from --agent/--agent-file; bound to the startup session only. */
   readonly agentProfile?: string;
-  /** Raw --agent-file paths, passed to session creation alongside `agentProfile`. */
-  readonly agentFiles?: readonly string[];
   /** --environment <id> one-shot binding. The first session consumes it; a later /new keeps the live binding. */
   readonly environment?: string;
   /** --environment-cwd <path> override for the startup binding. */

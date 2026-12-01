@@ -792,12 +792,12 @@ describe('PythinkerTUI startup', () => {
     expect(rootStatus()).toMatchObject({ state: 'blocked', kind: 'auth' });
   });
 
-  it('carries the --agent/--agent-file binding for the lazy-created first session (v2)', async () => {
+  it('carries the --agent binding for the lazy-created first session (v2)', async () => {
     const harness = makeHarness(makeSession());
     const driver = makeDriver(
       harness,
       {
-        ...makeStartupInput({ model: 'k2', agentFiles: ['agent.md'] }),
+        ...makeStartupInput({ model: 'k2' }),
         agentProfile: 'reviewer',
       },
     );
@@ -805,10 +805,7 @@ describe('PythinkerTUI startup', () => {
     await expect(driver.init()).resolves.toBe(false);
 
     expect(harness.createSession).not.toHaveBeenCalled();
-    expect(driver.state.appState).toMatchObject({
-      agentProfile: 'reviewer',
-      agentFiles: ['agent.md'],
-    });
+    expect(driver.state.appState).toMatchObject({ agentProfile: 'reviewer' });
   });
 
   it('pre-creates the startup environment session with its cwd override (v2)', async () => {

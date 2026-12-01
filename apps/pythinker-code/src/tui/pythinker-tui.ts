@@ -471,7 +471,6 @@ export class PythinkerTUI {
         model: startupInput.cliOptions.model,
         additionalDirs: startupInput.additionalDirs,
         agentProfile: startupInput.agentProfile,
-        agentFiles: startupInput.cliOptions.agentFiles,
         environment: startupInput.cliOptions.environment,
         environmentCwd: startupInput.cliOptions.environmentCwd,
         startupNotice: startupInput.startupNotice,
@@ -981,7 +980,6 @@ export class PythinkerTUI {
       // --agent/--agent-file bind the startup session only; sessions created
       // later in this process fall back to the default profile.
       agentProfile: startup.agentProfile,
-      agentFiles: startup.agentFiles?.length ? [...startup.agentFiles] : undefined,
     };
     const startupAdditionalDirs = this.options.startup.additionalDirs ?? [];
     if (startupAdditionalDirs.length > 0) {
@@ -2733,9 +2731,8 @@ export class PythinkerTUI {
     if (!startup.plan) {
       patch.planMode = config.defaultPlanMode === true;
     }
-    if (startup.agentProfile !== undefined || startup.agentFiles !== undefined) {
+    if (startup.agentProfile !== undefined) {
       patch.agentProfile = startup.agentProfile;
-      patch.agentFiles = startup.agentFiles?.length ? [...startup.agentFiles] : undefined;
     }
     this.setAppState(patch);
   }
@@ -2810,9 +2807,6 @@ export class PythinkerTUI {
       // `/new` keeps the default profile.
       if (this.state.appState.agentProfile !== undefined) {
         options.agentProfile = this.state.appState.agentProfile;
-      }
-      if (this.state.appState.agentFiles !== undefined) {
-        options.agentFiles = [...this.state.appState.agentFiles];
       }
       if (this.options.startup.environment !== undefined) {
         options.environmentId = this.options.startup.environment;

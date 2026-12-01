@@ -259,6 +259,7 @@ export interface PythinkerHarnessOptions {
   readonly autoLoadConfig?: boolean | undefined;
   readonly uiMode?: string;
   readonly skillDirs?: readonly string[];
+  readonly agentFiles?: readonly string[];
   /**
    * UI surfaces this host can render, declared once per process and passed
    * into the engine through `BootstrapInput.args.uiCapabilities`. Engine
@@ -297,11 +298,6 @@ export interface CreateSessionOptions {
    * an agentfile discovered from the user/project agent directories.
    */
   readonly agentProfile?: string;
-  /**
-   * Explicit agentfiles (`--agent-file`) loaded for this session with the
-   * highest precedence; an invalid file fails session creation.
-   */
-  readonly agentFiles?: readonly string[];
   readonly sessionStartedProperties?: TelemetryProperties;
   /**
    * Print-mode (`pythinker -p`) only: when the main agent ends a turn while

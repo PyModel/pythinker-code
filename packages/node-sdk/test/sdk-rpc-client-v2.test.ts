@@ -165,6 +165,26 @@ async function findSessionDir(homeDir: string, sessionId: string): Promise<strin
 }
 
 describe('SDKRpcClientV2 (agent-core-v2 wiring)', () => {
+  it('binds the requested agent profile from an explicit agent file', async () => {
+    const homeDir = await mkdtemp(join(tmpdir(), 'pythinker-sdk-profile-'));
+    const workDir = await mkdtemp(join(tmpdir(), 'pythinker-sdk-profile-work-'));
+    tempDirs.push(homeDir, workDir);
+    const agentFile = join(homeDir, 'reviewer.md');
+    await writeFile(agentFile, '---\nname: print-reviewer\ndescription: Reviews code.\n---\n\nReview the project.\n');
+    await writeFile(join(homeDir, 'config.toml'), runtimeConfigToml('/remote/work'));
+    const client = new SDKRpcClientV2({ homeDir, identity: TEST_IDENTITY, agentFiles: [agentFile] });
+    try {
+      const summary = await client.createSession({ id: 'ses_profile', workDir, agentProfile: 'print-reviewer' });
+      const session = getLiveSessionById(client.engineAccessor, summary.id);
+      if (session === undefined) throw new Error('expected live session');
+      const main = session.accessor.get(IAgentLifecycleService).handleOf(MAIN_AGENT_ID);
+      expect(main).toBeDefined();
+      expect(main?.accessor.get(IAgentProfileService).data().profileName).toBe('print-reviewer');
+    } finally {
+      await client.close();
+    }
+  });
+
   it('loads explicit agent files for native print sessions', async () => {
     const homeDir = await mkdtemp(join(tmpdir(), 'pythinker-sdk-print-'));
     const workDir = await mkdtemp(join(tmpdir(), 'pythinker-sdk-print-work-'));
