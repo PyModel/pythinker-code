@@ -32,7 +32,7 @@ import {
   APIContextOverflowError,
   APIEmptyResponseError,
   APIStatusError,
-  errorDiagnostics,
+  errorRequestId,
   isRetryableGenerateError,
 } from '#/llm-adapter/contract/errors';
 import { createUserMessage, type Message } from '#human/llm/message';
@@ -798,7 +798,7 @@ export class AgentFullCompactionService extends Service implements IAgentFullCom
         retry_count: retryCount,
         thinking_effort: thinkingEffort,
         error_type: error instanceof Error ? error.name : 'Unknown',
-        request_id: findRequestId(error) ?? active.requestId,
+        request_id: errorRequestId(error) ?? active.requestId,
       };
       this.telemetry.track2('compaction_failed', properties);
       if (
@@ -886,12 +886,6 @@ function findAPIStatusError(error: unknown): APIStatusError | undefined {
   return undefined;
 }
 
-function findRequestId(error: unknown): string | undefined {
-  const diagnostics = errorDiagnostics(error);
-  const diagnosticRequestId = diagnostics?.['requestId'];
-  if (typeof diagnosticRequestId === 'string') return diagnosticRequestId;
-  return findAPIStatusError(error)?.requestId ?? undefined;
-}
 
 function collectSummary(finish: AgentLLMRequestFinish): CompactionAttemptResult {
   if (finish.providerFinishReason === 'truncated') {
