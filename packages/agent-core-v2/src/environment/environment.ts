@@ -8,6 +8,10 @@ export type EnvironmentCapability = 'fs' | 'process';
 
 export const LOCAL_ENVIRONMENT_ID = 'local';
 
+export function isRemoteEnvironment(environmentId: string | undefined): boolean {
+  return environmentId !== undefined && environmentId !== LOCAL_ENVIRONMENT_ID;
+}
+
 export interface EnvironmentBinding {
   readonly environmentId: string;
   readonly cwd?: string;

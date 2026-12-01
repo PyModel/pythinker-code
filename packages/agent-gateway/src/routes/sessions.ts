@@ -260,7 +260,6 @@ export function registerSessionsRoutes(app: SessionRouteHost, core: Scope): void
           workDir,
           environmentId: body.environment_id,
           environmentCwd: body.environment_cwd,
-          ensureMainAgent: body.environment_id !== undefined && body.environment_id !== 'local',
         });
         if (typeof body.title === 'string') {
           await handle.accessor.get(ISessionMetadata).setTitle(body.title);

@@ -4,7 +4,7 @@ import type {
   ShellEnvironment,
 } from '@pymodel/agent-core-v2/app/sessionExport/sessionExport';
 import type { EnvironmentStatus as SessionEnvironmentStatus } from '@pymodel/agent-core-v2/environment/environment';
-import type { RemoteEnvironmentEntry } from '@pymodel/agent-core-v2/remote/declaration/remoteEnvironmentDeclaration';
+import type { EnvironmentEntryType as SessionEnvironmentType, RemoteEnvironmentEntry } from '@pymodel/agent-core-v2/remote/declaration/remoteEnvironmentDeclaration';
 import type { PythinkerHostIdentity, OAuthRefreshOutcome } from '@pymodel/pythinker-code-oauth';
 import type { ContentPart } from '@pymodel/kosong';
 
@@ -33,8 +33,7 @@ export interface AgentEnvironmentBinding {
 }
 
 export type { EnvironmentStatus as SessionEnvironmentStatus } from '@pymodel/agent-core-v2/environment/environment';
-
-export type SessionEnvironmentType = 'local' | 'ssh' | 'docker' | 'command';
+export type { SessionEnvironmentType };
 
 export interface SessionEnvironmentInfo {
   readonly environmentId: string;

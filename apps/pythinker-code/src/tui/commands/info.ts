@@ -1,7 +1,7 @@
 const isManagedUsageProvider = (_p?: string) => false;
 import { release as osRelease, type as osType } from 'node:os';
 
-import type { McpServerInfo, SessionStatus, SessionUsage } from '@pymodel/pythinker-code-sdk';
+import { isRemoteEnvironment, type McpServerInfo, type SessionStatus, type SessionUsage } from '@pymodel/pythinker-code-sdk';
 
 import { buildMcpStatusReportLines } from '../components/messages/mcp-status-panel';
 import { buildStatusReportLines } from '../components/messages/status-panel';
@@ -73,9 +73,7 @@ export async function handleFeedbackCommand(host: SlashCommandHost): Promise<voi
   // The codebase scanner reads the local filesystem, so a remote-bound
   // session cannot package its codebase — drop the option with a hint
   // instead of scanning the wrong machine.
-  const remoteSession =
-    host.state.appState.environment !== undefined &&
-    host.state.appState.environment.environmentId !== 'local';
+  const remoteSession = isRemoteEnvironment(host.state.appState.environment?.environmentId);
   if (remoteSession) {
     host.showStatus(
       'Codebase attachment is not supported for remote sessions — the scanner only reads the local filesystem.',

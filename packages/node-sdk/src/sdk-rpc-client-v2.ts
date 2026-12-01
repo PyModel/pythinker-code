@@ -217,6 +217,8 @@ import {
   IWorkspaceInstanceManager,
   IEnvironmentService,
   IEnvironmentDeclarationService,
+  isRemoteEnvironment,
+  LOCAL_ENVIRONMENT_ID,
   closeSessionById,
   followSessionLifecycles,
   getLiveSessionById,
@@ -1540,7 +1542,7 @@ export class SDKRpcClientV2 extends SDKRpcClientBase {
       additionalDirs: input.additionalDirs,
       environmentId: input.environmentId,
       environmentCwd: input.environmentCwd,
-      mainAgentBinding: input.environmentId === undefined || input.environmentId === 'local'
+      mainAgentBinding: !isRemoteEnvironment(input.environmentId)
         ? undefined
         : {
             profile: DEFAULT_AGENT_PROFILE_NAME,
@@ -1558,7 +1560,7 @@ export class SDKRpcClientV2 extends SDKRpcClientBase {
     ) {
       const agent = await this.materializeMainAgent(
         handle,
-        input.environmentId === undefined || input.environmentId === 'local'
+        !isRemoteEnvironment(input.environmentId)
           ? { model: input.model, thinking: input.thinking }
           : undefined,
       );
@@ -2144,7 +2146,7 @@ export class SDKRpcClientV2 extends SDKRpcClientBase {
       environmentId: options.environmentId,
       environmentCwd: options.environmentCwd,
     });
-    return { environmentId: binding.environmentId ?? 'local', cwd: binding.environmentCwd };
+    return { environmentId: binding.environmentId ?? LOCAL_ENVIRONMENT_ID, cwd: binding.environmentCwd };
   }
 
   private environmentBindingFor(sessionId: string): AgentEnvironmentBinding {

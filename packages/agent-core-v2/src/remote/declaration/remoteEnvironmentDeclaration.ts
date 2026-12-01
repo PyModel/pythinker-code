@@ -111,7 +111,9 @@ export function sectionEntries(
     .map(([id, entry]) => ({ id, entry: entry as RemoteEnvironmentEntry }));
 }
 
-export type EnvironmentEntryType = 'local' | 'ssh' | 'docker' | 'command';
+export const ENVIRONMENT_ENTRY_TYPES = ['local', 'ssh', 'docker', 'command'] as const;
+
+export type EnvironmentEntryType = (typeof ENVIRONMENT_ENTRY_TYPES)[number];
 
 export interface EnvironmentEntryInfo {
   readonly environmentId: string;

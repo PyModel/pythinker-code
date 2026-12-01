@@ -5,6 +5,7 @@ import { basename, extname, isAbsolute, join } from 'node:path';
 import { Readable } from 'node:stream';
 
 import {
+  isRemoteEnvironment,
   buildDaemonFileUrl,
   buildImageCompressionCaption,
   buildUnsupportedImageNotice,
@@ -158,7 +159,7 @@ export function environmentMediaTargets(
   binding: EnvironmentBinding,
   environment: IAgentEnvironmentService,
 ): EnvironmentMediaTargets {
-  if (binding.environmentId === 'local') return { dispose: () => {} };
+  if (!isRemoteEnvironment(binding.environmentId)) return { dispose: () => {} };
   let lease: EnvironmentLease | undefined;
   const acquire = async (): Promise<Environment> => {
     lease ??= await environment.acquireWhenReady(['fs']);

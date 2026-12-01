@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 
 import {
+  isRemoteEnvironment,
   IBootstrapService,
   getOrRestoreAgent,
   IAgentLoopService,
@@ -230,7 +231,7 @@ export function registerPromptsRoutes(app: PromptRouteHost, core: Scope): void {
           let resolved: Awaited<ReturnType<typeof resolvePromptFromSession>> | undefined;
           if (contentHasPathRefs(req.body.content)) {
             resolved = await resolvePromptFromSession(session, req.body.agent_id);
-            if (resolved.binding.current.environmentId !== 'local') {
+            if (isRemoteEnvironment(resolved.binding.current.environmentId)) {
               throw new Error2(
                 ErrorCodes.REQUEST_INVALID,
                 'file attachments by server-local path require the local environment',

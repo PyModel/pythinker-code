@@ -1,4 +1,6 @@
-import { rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -6,6 +8,7 @@ import {
   getLiveSessionById,
   IAgentLifecycleService,
   IEventBus,
+  ISessionWorkdir,
 } from '@pymodel/agent-core-v2';
 import { TurnPrompt } from '@pymodel/agent-core-v2/agent/loop/turnOps';
 import { ISessionEventBus } from '@pymodel/agent-core-v2/app/event/eventBus';
@@ -80,6 +83,30 @@ describe('memory dispatcher specifics', () => {
     ).rejects.toBeInstanceOf(RPCError);
     app.dispose();
     await rm(homeDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 25 });
+  });
+
+  it('creates a session with the explicit environment cwd pair', async () => {
+    const { homeDir, app } = await makeEngine();
+    const klient = createKlient({ scope: app });
+    const environmentCwd = await mkdtemp(join(tmpdir(), 'klient-env-cwd-'));
+    try {
+      const created = await klient.global.sessions.create({
+        workDir: process.cwd(),
+        environmentId: 'local',
+        environmentCwd,
+      });
+      const session = getLiveSessionById(app.accessor, created.id);
+      if (session === undefined) throw new Error('expected live session');
+      expect(session.accessor.get(ISessionWorkdir)).toMatchObject({
+        environmentId: 'local',
+        cwd: environmentCwd,
+      });
+    } finally {
+      await klient.close();
+      app.dispose();
+      await rm(homeDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 25 });
+      await rm(environmentCwd, { recursive: true, force: true, maxRetries: 3, retryDelay: 25 });
+    }
   });
 
   it('delivers wire-cloned payloads including observable turn prompts', async () => {

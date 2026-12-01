@@ -67,7 +67,7 @@ How to write it:
    | reasoning parsing when `reasoning_details` is an array | string `reasoning` also read | string ignored | OpenAI-compatible gateways that send both forms | none |
 
 2. Name populations, never "some users". Take them from
-   `.agents/skills/review-pr/surfaces.md`: clients (TUI, print mode, desktop, web, inspector,
+   `.agents/skills/review-pr/surfaces.md`: clients (TUI, print mode, desktop, web,
    VS Code, ACP, SDK), provider dialects, platforms, configuration states, data written by older
    versions, external scripts.
 
@@ -75,7 +75,7 @@ How to write it:
    the sentence enforced before, who relied on it, what enforces it now. "No test references the
    sentence" is not evidence of no impact.
 
-4. Replacements and bypasses (refactors, runtime rebinding, protocol swaps): additionally list
+4. Replacements and bypasses (refactors, environment-binding changes, protocol swaps): additionally list
    the old path's feature inventory — which env vars it honored, which fallbacks it had, which
    inputs it accepted — and where each item lives in the new path.
 

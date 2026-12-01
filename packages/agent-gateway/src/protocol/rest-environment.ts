@@ -1,3 +1,4 @@
+import { ENVIRONMENT_ENTRY_TYPES } from '@pymodel/agent-core-v2';
 import { z } from 'zod';
 
 import { environmentStatusSchema } from './events-zod';
@@ -14,7 +15,7 @@ export const sessionEnvironmentParamsSchema = z.object({
 
 export const sessionEnvironmentEntrySchema = z.object({
   environment_id: z.string(),
-  type: z.enum(['local', 'ssh', 'docker', 'command']),
+  type: z.enum(ENVIRONMENT_ENTRY_TYPES),
   status: environmentStatusSchema,
   connect_error: z.string().optional(),
 });
