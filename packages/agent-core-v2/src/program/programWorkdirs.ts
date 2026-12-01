@@ -103,7 +103,8 @@ export class ProgramWorkdirs {
 
   async acquire(environmentId: string, cwd: string): Promise<ProgramWorkdir> {
     const contextKey = environmentBindingId(environmentId, cwd);
-    let entry = this.entries.get(contextKey);
+    const entryKey = this.entryKey(environmentId, cwd);
+    let entry = this.entries.get(entryKey);
     const stale = entry !== undefined && !watchable(environmentId);
     if (entry === undefined) {
       const disposables: Disposable[] = [];
@@ -117,7 +118,7 @@ export class ProgramWorkdirs {
         disposeAll(disposables);
         throw error;
       }
-      this.entries.set(contextKey, entry);
+      this.entries.set(entryKey, entry);
     }
     const acquired = entry;
     acquired.references += 1;
@@ -135,8 +136,8 @@ export class ProgramWorkdirs {
         if (released) return;
         released = true;
         acquired.references -= 1;
-        if (acquired.references > 0 || this.entries.get(contextKey) !== acquired) return;
-        this.entries.delete(contextKey);
+        if (acquired.references > 0 || this.entries.get(entryKey) !== acquired) return;
+        this.entries.delete(entryKey);
         disposeAll(acquired.disposables);
       },
     };
@@ -158,6 +159,13 @@ export class ProgramWorkdirs {
   dispose(): void {
     for (const entry of [...this.entries.values()].toReversed()) disposeAll(entry.disposables);
     this.entries.clear();
+  }
+
+  private entryKey(environmentId: string, cwd: string): string {
+    const binding = environmentBindingId(environmentId, cwd);
+    if (environmentId === LOCAL_ENVIRONMENT_ID) return binding;
+    const generation = this.environments.current(environmentId)?.identity.generation;
+    return generation === undefined ? binding : `${binding}\0${generation}`;
   }
 
   private build(own: Own, environmentId: string, cwd: string): ProgramView {
