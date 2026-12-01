@@ -1599,6 +1599,20 @@ describe('AgentToolSelectService loadable-tools announcements', () => {
     expect(await announce(h)).toBeUndefined();
   });
 
+  it('treats policy-denied remaining tools as empty in a removal delta', async () => {
+    const h = createHarness();
+    const alpha = registerMcp(h, new StubMcpTool(MCP_ALPHA));
+    registerMcp(h, new StubMcpTool(MCP_BETA));
+    await announce(h);
+
+    activeToolNames = new Set();
+    alpha.dispose();
+    h.eventBus.publish(new TurnStarted({ agentId: 'main', turnId: 99, origin: { kind: 'user' } }));
+    const removed = await announce(h);
+    expect(removed).toContain(`<tools_removed>\n${MCP_ALPHA}\n</tools_removed>`);
+    expect(removed).toContain('No tools are currently available for dynamic loading in this session.');
+  });
+
   it('does not call a partial removal an empty set', async () => {
     const h = createHarness();
     const alpha = registerMcp(h, new StubMcpTool(MCP_ALPHA));

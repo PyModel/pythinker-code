@@ -210,8 +210,11 @@ export class AgentToolSelectService extends Service implements IAgentToolSelectS
     if (lastRevision === revision) return this.legacyAnnouncement(revision);
     const change = state.changes[lastRevision];
     if (change === undefined) return undefined;
+    const loadable = state.current.filter(
+      (info) => this.isDynamicallyLoadable(info) && this.toolPolicy.isToolActive(info.name, info.source),
+    );
     return {
-      content: renderDeltaAnnouncement(change.added, change.removed, state.current),
+      content: renderDeltaAnnouncement(change.added, change.removed, loadable),
       disclosure: {
         kind: 'delta',
         revision: lastRevision + 1,
@@ -244,7 +247,7 @@ export class AgentToolSelectService extends Service implements IAgentToolSelectS
       });
     if (added.length > 0 || removed.length > 0) {
       return {
-        content: renderDeltaAnnouncement(added, removed, state.current),
+        content: renderDeltaAnnouncement(added, removed, loadable),
         disclosure: { kind: 'delta', revision, added, removed },
       };
     }
@@ -566,13 +569,12 @@ function renderSnapshotAnnouncement(tools: readonly ToolSelectTool[]): string {
 function renderDeltaAnnouncement(
   added: readonly ToolSelectTool[],
   removed: readonly ToolSelectTool[],
-  current: readonly ToolSelectTool[],
+  loadable: readonly ToolSelectTool[],
 ): string {
-  const hasLoadable = current.some((tool) => tool.origin === 'runtime' || tool.disclosure === 'deferred');
   return renderLoadableToolsAnnouncement(
     added.map((tool) => tool.name),
     removed.map((tool) => tool.name),
-    hasLoadable,
+    loadable.length > 0,
   );
 }
 
