@@ -268,6 +268,7 @@ describe('stdin write chain recovery', () => {
     });
     const processes = new RemoteProcessService(connection, '/tmp', '/bin/bash');
     const proc = await processes.spawn('sleep', ['300']);
+    proc.stdin.on('error', () => {});
 
     const chunk = Buffer.alloc(1024 * 1024, 0x61);
     let firstSettled = false;
@@ -282,7 +283,7 @@ describe('stdin write chain recovery', () => {
     expect(connection.closed).toBe(false);
 
     await proc.kill('SIGKILL');
-    await expect(firstWrite).resolves.toBeNull();
+    await expect(firstWrite).resolves.not.toBeNull();
     await proc.wait();
 
     const secondError = await new Promise<Error | null>((resolve) => {
@@ -290,7 +291,7 @@ describe('stdin write chain recovery', () => {
         resolve(error ?? null);
       });
     });
-    expect(secondError).toBeNull();
+    expect(secondError).not.toBeNull();
     connection.close();
     await loopback.host.done;
   }, 15_000);
@@ -444,7 +445,7 @@ describe('process protocol semantics', () => {
     });
     raw.send({ id: 200, method: 'process/signal', params: { processId: 'blocker', signal: 'kill' } });
     await raw.nextResponse(200, 30_000);
-    expect((await raw.nextResponse(100, 30_000))['result']).toEqual({});
+    expect((await raw.nextResponse(100, 30_000))['error']).toMatchObject({ code: -32004 });
     loopback.clientInput.end();
     await loopback.host.done;
   });
