@@ -12,7 +12,7 @@ import type { IHostEnvironment } from '#/os/interface/hostEnvironment';
 import type { IHostFileSystem } from '#/os/interface/hostFileSystem';
 import { isHostFsNotFound } from '#/os/interface/hostFsErrors';
 import type { IHostProcessService } from '#/os/interface/hostProcess';
-import { acquireOrWhenReady, IAgentEnvironmentService, pinnedGeneration } from '#/agent/environmentBinding/agentEnvironment';
+import { acquireOrWhenReady, IAgentEnvironmentService, environmentGenerationChanged, pinnedGeneration } from '#/agent/environmentBinding/agentEnvironment';
 import { EnvironmentWorkspaceView } from '#/environment/environmentWorkspaceView';
 import { ISessionSkillCatalog } from '#/features/skill/session/skillCatalog';
 import { ISessionWorkspaceContext } from '#/session/workspaceContext/workspaceContext';
@@ -127,7 +127,7 @@ export class GlobTool implements IGlobTool {
         execute: async ({ signal }) => {
           const lease = await acquireOrWhenReady(this.environment, ['fs', 'process']);
           try {
-            if (expectedGeneration !== undefined && lease.environment.identity.generation !== expectedGeneration) {
+            if (environmentGenerationChanged(lease.environment, expectedGeneration)) {
               return { isError: true, output: 'Environment changed before execution. Retry the tool call.' };
             }
             return await this.execution(

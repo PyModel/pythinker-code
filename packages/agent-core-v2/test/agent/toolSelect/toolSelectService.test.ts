@@ -688,6 +688,21 @@ describe('AgentToolSelectService S0 baseline (gate closed)', () => {
     expect(reminded[0]?.origin).toEqual({ kind: 'injection', variant: DYNAMIC_TOOL_SCHEMA_VARIANT });
   });
 
+  it('fails instead of claiming a load when the context has no reminder channel', async () => {
+    const h = createHarness();
+    registerMcp(h, new StubMcpTool(MCP_ALPHA));
+    const selectTools = h.ix.createInstance(SelectToolsTool);
+    const execution = selectTools.resolveExecution({ names: [MCP_ALPHA] });
+    if (execution.isError === true) throw new Error('expected a runnable execution');
+    expect(
+      await execution.execute({ turnId: 1, toolCallId: 'call-1', signal: new AbortController().signal }),
+    ).toEqual({
+      output:
+        'Cannot load tools: the execution context has no reminder channel, so the tool definitions were not delivered.',
+      isError: true,
+    });
+  });
+
   it('resolver strips dynamic context and chooses explicit, inline, or no tools by capability', async () => {
     const h = createHarness();
     registerMcp(h, new StubMcpTool(MCP_ALPHA));
@@ -1000,7 +1015,7 @@ describe('AgentToolSelectService.load', () => {
     registerMcp(h, new StubMcpTool(MCP_BETA));
     h.contextMemory.history.push(schemaMessage(MCP_ALPHA));
     const selectTools = h.ix.createInstance(SelectToolsTool);
-    const ctx = { turnId: 1, toolCallId: 'call-1', signal: new AbortController().signal };
+    const ctx = { turnId: 1, toolCallId: 'call-1', signal: new AbortController().signal, remind: () => {} };
 
     const mixed = selectTools.resolveExecution({ names: [MCP_BETA, MCP_ALPHA, MCP_GONE] });
     if (mixed.isError === true) throw new Error('expected a runnable execution');
@@ -1016,7 +1031,7 @@ describe('AgentToolSelectService.load', () => {
   it('returns an error when select_tools only receives unknown names', async () => {
     const h = createHarness();
     const selectTools = h.ix.createInstance(SelectToolsTool);
-    const ctx = { turnId: 1, toolCallId: 'call-1', signal: new AbortController().signal };
+    const ctx = { turnId: 1, toolCallId: 'call-1', signal: new AbortController().signal, remind: () => {} };
     const unknownOnly = selectTools.resolveExecution({ names: [MCP_GONE] });
     if (unknownOnly.isError === true) throw new Error('expected a runnable execution');
     expect(await unknownOnly.execute(ctx)).toEqual({
@@ -1032,7 +1047,7 @@ describe('AgentToolSelectService.load', () => {
     registerMcp(h, new StubMcpTool(MCP_ALPHA));
     registerMcp(h, new StubMcpTool(MCP_BETA));
     const selectTools = h.ix.createInstance(SelectToolsTool);
-    const ctx = { turnId: 1, toolCallId: 'call-1', signal: new AbortController().signal };
+    const ctx = { turnId: 1, toolCallId: 'call-1', signal: new AbortController().signal, remind: () => {} };
     const unknownOnly = selectTools.resolveExecution({ names: [MCP_GONE] });
     if (unknownOnly.isError === true) throw new Error('expected a runnable execution');
     expect(await unknownOnly.execute(ctx)).toEqual({
@@ -1053,7 +1068,7 @@ describe('AgentToolSelectService.load', () => {
     ];
     for (const name of names) registerMcp(h, new StubMcpTool(name));
     const selectTools = h.ix.createInstance(SelectToolsTool);
-    const ctx = { turnId: 1, toolCallId: 'call-1', signal: new AbortController().signal };
+    const ctx = { turnId: 1, toolCallId: 'call-1', signal: new AbortController().signal, remind: () => {} };
     const unknownOnly = selectTools.resolveExecution({ names: [MCP_GONE] });
     if (unknownOnly.isError === true) throw new Error('expected a runnable execution');
     expect(await unknownOnly.execute(ctx)).toEqual({
@@ -1065,7 +1080,7 @@ describe('AgentToolSelectService.load', () => {
   it('says so explicitly when nothing is loadable in the session', async () => {
     const h = createHarness();
     const selectTools = h.ix.createInstance(SelectToolsTool);
-    const ctx = { turnId: 1, toolCallId: 'call-1', signal: new AbortController().signal };
+    const ctx = { turnId: 1, toolCallId: 'call-1', signal: new AbortController().signal, remind: () => {} };
     const unknownOnly = selectTools.resolveExecution({ names: ['some_unavailable_tool'] });
     if (unknownOnly.isError === true) throw new Error('expected a runnable execution');
     expect(await unknownOnly.execute(ctx)).toEqual({
@@ -1157,7 +1172,7 @@ describe('AgentToolSelectService.load', () => {
     const h = createHarness();
     registerBuiltin(h, new EchoTool());
     const selectTools = h.ix.createInstance(SelectToolsTool);
-    const ctx = { turnId: 1, toolCallId: 'call-1', signal: new AbortController().signal };
+    const ctx = { turnId: 1, toolCallId: 'call-1', signal: new AbortController().signal, remind: () => {} };
     const staticOnly = selectTools.resolveExecution({ names: ['Echo'] });
     if (staticOnly.isError === true) throw new Error('expected a runnable execution');
     expect(await staticOnly.execute(ctx)).toEqual({
@@ -1171,7 +1186,7 @@ describe('AgentToolSelectService.load', () => {
     const h = createHarness();
     registerMcp(h, new StubMcpTool(MCP_ALPHA));
     const selectTools = h.ix.createInstance(SelectToolsTool);
-    const ctx = { turnId: 1, toolCallId: 'call-1', signal: new AbortController().signal };
+    const ctx = { turnId: 1, toolCallId: 'call-1', signal: new AbortController().signal, remind: () => {} };
     const casingMiss = selectTools.resolveExecution({ names: ['MCP__SRV__ALPHA'] });
     if (casingMiss.isError === true) throw new Error('expected a runnable execution');
     expect(await casingMiss.execute(ctx)).toEqual({
@@ -1262,7 +1277,7 @@ describe('AgentToolSelectService.load', () => {
     const h = createHarness();
     registerMcp(h, new StubMcpTool(MCP_ALPHA));
     const selectTools = h.ix.createInstance(SelectToolsTool);
-    const ctx = { turnId: 1, toolCallId: 'call-1', signal: new AbortController().signal };
+    const ctx = { turnId: 1, toolCallId: 'call-1', signal: new AbortController().signal, remind: () => {} };
 
     const variants = selectTools.resolveExecution({
       names: ['mcp__Ghost__tool', 'mcp__ghost__tool'],
@@ -1592,11 +1607,46 @@ describe('AgentToolSelectService loadable-tools announcements', () => {
     registration.dispose();
     h.eventBus.publish(new TurnStarted({ agentId: 'main', turnId: 100, origin: { kind: 'user' } }));
     const removed = await announce(h);
-    expect(removed).toContain(`<tools_removed>\n${MCP_ALPHA}\n</tools_removed>`);
+    expect(removed).toContain('<tools_removed>');
+    expect(removed).toContain(MCP_ALPHA);
     expect(removed).toContain('No tools are currently available for dynamic loading in this session.');
 
     h.eventBus.publish(new TurnStarted({ agentId: 'main', turnId: 101, origin: { kind: 'user' } }));
     expect(await announce(h)).toBeUndefined();
+  });
+
+  it('treats policy-denied remaining tools as empty in a removal delta', async () => {
+    const h = createHarness();
+    const alpha = registerMcp(h, new StubMcpTool(MCP_ALPHA));
+    registerMcp(h, new StubMcpTool(MCP_BETA));
+    await announce(h);
+
+    activeToolNames = new Set();
+    alpha.dispose();
+    h.eventBus.publish(new TurnStarted({ agentId: 'main', turnId: 99, origin: { kind: 'user' } }));
+    const removed = await announce(h);
+    expect(removed).toContain('<tools_removed>');
+    expect(removed).toContain(MCP_ALPHA);
+    expect(removed).toContain(MCP_BETA);
+    expect(removed).toContain('No tools are currently available for dynamic loading in this session.');
+  });
+
+  it('re-announces a tool after policy denial and reactivation in the delta path', async () => {
+    const h = createHarness();
+    registerMcp(h, new StubMcpTool(MCP_ALPHA));
+    const beta = registerMcp(h, new StubMcpTool(MCP_BETA));
+    await announce(h);
+
+    activeToolNames = new Set([MCP_BETA]);
+    beta.dispose();
+    h.eventBus.publish(new TurnStarted({ agentId: 'main', turnId: 99, origin: { kind: 'user' } }));
+    const denied = await announce(h);
+    expect(denied).toContain('<tools_removed>');
+    expect(denied).toContain(MCP_ALPHA);
+
+    activeToolNames = new Set([MCP_ALPHA]);
+    const restored = await announce(h);
+    expect(restored).toContain(`<tools_added>\n${MCP_ALPHA}\n</tools_added>`);
   });
 
   it('does not call a partial removal an empty set', async () => {

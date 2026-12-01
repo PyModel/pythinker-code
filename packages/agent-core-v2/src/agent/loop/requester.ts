@@ -20,6 +20,7 @@ import {
   APIStatusError,
   classifyApiError,
   errorDiagnostics,
+  errorRequestId,
   isRetryableGenerateError,
 } from '#/llm-adapter/contract/errors';
 import { type ThinkingEffort } from '#human/llm-requester/thinking';
@@ -298,7 +299,7 @@ export class AgentLoopRequester implements LoopRequester {
       duration_ms: Math.max(0, Date.now() - startedAt),
       turn_id: source?.turnId,
       request_kind: requestKindForTelemetry(source),
-      request_id: apiRequestId(error),
+      request_id: errorRequestId(error),
     };
     if (source?.type === 'turn') {
       if (source.step !== undefined) properties['step_no'] = source.step;
@@ -903,8 +904,3 @@ function apiStatusCode(error: unknown): number | undefined {
   return undefined;
 }
 
-function apiRequestId(error: unknown): string | undefined {
-  const diagnostics = errorDiagnostics(error) ?? errorDiagnostics(unwrapErrorCause(error));
-  const requestId = diagnostics?.['requestId'];
-  return typeof requestId === 'string' ? requestId : undefined;
-}

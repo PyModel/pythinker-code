@@ -35,7 +35,7 @@ interface ManagedProcess {
   exitCode: number | null;
   closed: boolean;
   openStreams: number;
-  readonly stdinWaiters: Set<() => void>;
+  readonly stdinWaiters: Set<(error?: Error) => void>;
   killTimer: NodeJS.Timeout | undefined;
 }
 
@@ -127,15 +127,20 @@ export class ProcessManager {
     this.processes.set(processId, entry);
 
     await this.startPipe(entry, argv as string[], cwd, env as Record<string, string> | undefined);
-    if (this.disposed || this.shuttingDown || entry.terminateAfterStart) {
+    if (this.disposed || this.shuttingDown) {
       this.processes.delete(processId);
       this.killGroup(entry, 'SIGKILL');
       throw new RpcError(RpcErrorCode.InternalError, 'server is shutting down');
     }
-    entry.state = 'running';
     if (entry.terminateAfterStart) {
-      this.beginTermination(entry).catch(() => {});
+      this.processes.delete(processId);
+      this.killGroup(entry, 'SIGKILL');
+      throw new RpcError(
+        RpcErrorCode.InvalidRequest,
+        `process id ${processId} was terminated before it started`,
+      );
     }
+    entry.state = 'running';
     return { pid: entry.pid };
   }
 
@@ -219,7 +224,11 @@ export class ProcessManager {
     entry.stdinOpen = false;
     const waiters = [...entry.stdinWaiters];
     entry.stdinWaiters.clear();
-    for (const resolve of waiters) resolve();
+    const error = new RpcError(
+      RpcErrorCode.NotFound,
+      `process ${entry.processId} exited before stdin accepted the write`,
+    );
+    for (const settle of waiters) settle(error);
   }
 
   private maybeClose(entry: ManagedProcess): void {
@@ -265,8 +274,12 @@ export class ProcessManager {
       throw new RpcError(RpcErrorCode.InvalidParams, 'eof writes must carry an empty chunk');
     }
     const entry = this.processes.get(processId);
-    if (entry === undefined || !entry.stdinOpen) {
-      return EMPTY;
+    if (entry === undefined) {
+      throw new RpcError(RpcErrorCode.NotFound, `process ${processId} does not exist`);
+    }
+    if (!entry.stdinOpen) {
+      if (eof) return EMPTY;
+      throw new RpcError(RpcErrorCode.NotFound, `process ${processId} stdin is closed`);
     }
     if (eof) {
       entry.stdinOpen = false;
@@ -278,17 +291,19 @@ export class ProcessManager {
       const stdin = entry.child?.stdin;
       if (stdin === undefined) {
         entry.stdinOpen = false;
-        return EMPTY;
+        throw new RpcError(RpcErrorCode.NotFound, `process ${processId} has no stdin`);
       }
 
       if (!stdin.write(chunk)) {
-        await new Promise<void>((resolve) => {
-          const settle = (): void => {
-            stdin.off('drain', settle);
+        await new Promise<void>((resolve, reject) => {
+          const settle = (error?: Error): void => {
+            stdin.off('drain', onDrain);
             entry.stdinWaiters.delete(settle);
-            resolve();
+            if (error === undefined) resolve();
+            else reject(error);
           };
-          stdin.once('drain', settle);
+          const onDrain = (): void => settle();
+          stdin.once('drain', onDrain);
           entry.stdinWaiters.add(settle);
         });
       }

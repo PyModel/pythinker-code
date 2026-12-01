@@ -5,7 +5,7 @@ import { isDaemonFileUrl } from '#/agent/media/mediaRef';
 import { attachmentFileSource, environmentFileSource, withAttachmentLocation, type FileReadSource } from '#/agent/tools/fileReadSource';
 
 import { EnvironmentWorkspaceView } from '#/environment/environmentWorkspaceView';
-import { acquireOrWhenReady, pinnedGeneration, type IAgentEnvironmentService } from '#/agent/environmentBinding/agentEnvironment';
+import { acquireOrWhenReady, environmentGenerationChanged, pinnedGeneration, type IAgentEnvironmentService } from '#/agent/environmentBinding/agentEnvironment';
 import {
   ToolAccesses,
   type AgentTool,
@@ -200,7 +200,7 @@ export class ReadMediaFileTool implements AgentTool<ReadMediaFileInput> {
         execute: async ({ signal }) => {
           const lease = await acquireOrWhenReady(this.environment, ['fs']);
           try {
-            if (expectedGeneration !== undefined && lease.environment.identity.generation !== expectedGeneration) {
+            if (environmentGenerationChanged(lease.environment, expectedGeneration)) {
               return { isError: true, output: 'Environment changed before execution. Retry the tool call.' };
             }
             return await this.execution(args, environmentFileSource(lease.environment.fs!, path), signal);

@@ -8,7 +8,7 @@ import { IFileEditService } from '#/app/edit/fileEdit';
 import type { IHostFileSystem } from '#/os/interface/hostFileSystem';
 import { EnvironmentWorkspaceView } from '#/environment/environmentWorkspaceView';
 import { IAgentPlanService } from '#/features/plan/plan';
-import { acquireOrWhenReady, IAgentEnvironmentService, pinnedGeneration } from '#/agent/environmentBinding/agentEnvironment';
+import { acquireOrWhenReady, IAgentEnvironmentService, environmentGenerationChanged, pinnedGeneration } from '#/agent/environmentBinding/agentEnvironment';
 import { ISessionSkillCatalog } from '#/features/skill/session/skillCatalog';
 import { ISessionWorkspaceContext } from '#/session/workspaceContext/workspaceContext';
 import {
@@ -96,7 +96,7 @@ export class EditTool implements IEditTool {
         execute: async () => {
           const lease = await acquireOrWhenReady(this.environment, ['fs']);
           try {
-            if (expectedGeneration !== undefined && lease.environment.identity.generation !== expectedGeneration) {
+            if (environmentGenerationChanged(lease.environment, expectedGeneration)) {
               return { isError: true, output: 'Environment changed before execution. Retry the tool call.' };
             }
             return await this.execution(args, path, lease.environment.fs!);

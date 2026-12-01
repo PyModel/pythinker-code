@@ -9,7 +9,7 @@
 import type { Component } from '@pymodel/pi-tui';
 import { truncateToWidth, visibleWidth } from '@pymodel/pi-tui';
 import chalk from 'chalk';
-import { effectiveModelAlias } from '@pymodel/pythinker-code-sdk';
+import { effectiveModelAlias, isRemoteEnvironment } from '@pymodel/pythinker-code-sdk';
 
 import { ALL_TIPS, type ToolbarTip } from '#/tui/constant/tips';
 import { isRainbowDancing, renderDanceFooterModel } from '#/tui/easter-eggs/dance';
@@ -153,8 +153,8 @@ function modelDisplayName(state: AppState): string {
   return effective?.displayName ?? effective?.model ?? state.model;
 }
 
-function isRemoteEnvironment(environment: AppState['environment']): environment is EnvironmentSlotState {
-  return environment !== undefined && environment.environmentId !== 'local';
+function isRemoteEnvironmentSlot(environment: AppState['environment']): environment is EnvironmentSlotState {
+  return environment !== undefined && isRemoteEnvironment(environment.environmentId);
 }
 
 function shortenCwd(path: string, home: string | undefined): string {
@@ -518,7 +518,7 @@ export class FooterComponent implements Component {
     // ready one. While connecting, a braille spinner ticks ahead of the id (see
     // syncEnvironmentSpinner for the bounded timer).
     const environment = state.environment;
-    const remote = isRemoteEnvironment(environment);
+    const remote = isRemoteEnvironmentSlot(environment);
     if (remote) {
       const tone =
         environment.status === 'disconnected'
@@ -566,10 +566,10 @@ export class FooterComponent implements Component {
     const state = this.state;
     return {
       model: modelDisplayName(state),
-      cwd: isRemoteEnvironment(state.environment) && state.environment.cwd !== undefined
+      cwd: isRemoteEnvironmentSlot(state.environment) && state.environment.cwd !== undefined
         ? state.environment.cwd
         : state.workDir,
-      gitBranch: isRemoteEnvironment(state.environment) ? null : (this.gitCache.getStatus()?.branch ?? null),
+      gitBranch: isRemoteEnvironmentSlot(state.environment) ? null : (this.gitCache.getStatus()?.branch ?? null),
       permissionMode: state.permissionMode,
       planMode: state.planMode,
       contextUsage: state.contextUsage,
@@ -613,7 +613,7 @@ export class FooterComponent implements Component {
   private syncEnvironmentSpinner(environment: AppState['environment']): void {
     const connecting =
       environment !== undefined &&
-      environment.environmentId !== 'local' &&
+      isRemoteEnvironment(environment.environmentId) &&
       environment.status === 'connecting';
     if (connecting) {
       this.environmentSpinner.start();

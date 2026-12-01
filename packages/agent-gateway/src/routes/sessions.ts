@@ -80,7 +80,7 @@ import { defineRoute } from '../middleware/defineRoute';
 import { readLegacyStatus } from '../services/legacyStatus/legacyStatus';
 import { ensureMainAgent, MAIN_AGENT_ID } from '../transport/mainAgent';
 import { type ActionTable, dispatchAction } from './action-dispatch';
-import { sendEnvironmentError } from './environment';
+import { sendEnvironmentError } from '../lib/environmentErrors';
 import {
   sendMappedError as sendSessionMappedError,
   sessionConflictErrors,
@@ -260,7 +260,6 @@ export function registerSessionsRoutes(app: SessionRouteHost, core: Scope): void
           workDir,
           environmentId: body.environment_id,
           environmentCwd: body.environment_cwd,
-          ensureMainAgent: body.environment_id !== undefined && body.environment_id !== 'local',
         });
         if (typeof body.title === 'string') {
           await handle.accessor.get(ISessionMetadata).setTitle(body.title);

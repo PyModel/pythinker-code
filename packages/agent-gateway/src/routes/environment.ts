@@ -2,22 +2,24 @@ import {
   Error2,
   ErrorCodes,
   IAgentEnvironmentBindingService,
+  IAgentLifecycleService,
+  MAIN_AGENT_ID,
   IEnvironmentDeclarationService,
   ISessionContext,
+  ISessionWorkdir,
   IEnvironmentService,
+  LOCAL_ENVIRONMENT_ID,
   environmentEntryInfo,
   resumeSessionById,
-  EnvironmentError,
   isError2,
-  type IAgentScopeHandle,
   type RemoteEnvironmentEntry,
   type EnvironmentBinding,
   type EnvironmentGenerationSnapshot,
   type Scope,
 } from '@pymodel/agent-core-v2';
-import { HandshakeError } from '@pymodel/agent-core-v2/remote';
 
 import { errEnvelope, okEnvelope } from '../envelope';
+import { sendEnvironmentError } from '../lib/environmentErrors';
 import { defineRoute } from '../middleware/defineRoute';
 import { ErrorCode } from '../protocol/error-codes';
 import {
@@ -28,7 +30,6 @@ import {
   type SessionEnvironmentEntry,
   type SessionEnvironmentsResponse,
 } from '../protocol/rest-environment';
-import { ensureMainAgent } from '../transport/mainAgent';
 
 interface EnvironmentRouteHost {
   get(
@@ -54,8 +55,17 @@ export function registerEnvironmentRoutes(app: EnvironmentRouteHost, core: Scope
     },
     async (req, reply) => {
       try {
-        const agent = await resolveEnvironmentAgent(core, req.params.session_id);
-        reply.send(okEnvelope(toResponse(agent.accessor.get(IAgentEnvironmentBindingService).current, agent.accessor.get(ISessionContext).workspaceId), req.id));
+        const session = await resolveSession(core, req.params.session_id);
+        const context = session.accessor.get(ISessionContext);
+        const main = session.accessor.get(IAgentLifecycleService).handleOf(MAIN_AGENT_ID);
+        let binding: EnvironmentBinding;
+        if (main !== undefined) {
+          binding = main.accessor.get(IAgentEnvironmentBindingService).current;
+        } else {
+          const workdir = session.accessor.get(ISessionWorkdir);
+          binding = { environmentId: workdir.environmentId, cwd: workdir.cwd };
+        }
+        reply.send(okEnvelope(toResponse(binding, context.workspaceId), req.id));
       } catch (error) {
         sendEnvironmentRouteError(reply, req.id, error);
       }
@@ -78,15 +88,16 @@ export function registerEnvironmentRoutes(app: EnvironmentRouteHost, core: Scope
     },
     async (req, reply) => {
       try {
-        const session = await resumeSessionById(core.accessor, req.params.session_id);
-        if (session === undefined) {
-          throw new Error2(ErrorCodes.SESSION_NOT_FOUND, `session ${req.params.session_id} does not exist`);
-        }
+        const session = await resolveSession(core, req.params.session_id);
+        const binding = session.accessor.get(ISessionWorkdir);
         const declarations = await resolveDeclarations(core);
+        const visible = new Set<string>([LOCAL_ENVIRONMENT_ID, binding.environmentId, ...declarations.keys()]);
         const payload: SessionEnvironmentsResponse = {
-          environments: core.accessor.get(IEnvironmentService).snapshot().environments.map((environment) =>
-            toEntry(environment, declarations.get(environment.environmentId)),
-          ),
+          environments: core.accessor
+            .get(IEnvironmentService)
+            .snapshot()
+            .environments.filter((environment) => visible.has(environment.environmentId))
+            .map((environment) => toEntry(environment, declarations.get(environment.environmentId))),
         };
         reply.send(okEnvelope(payload, req.id));
       } catch (error) {
@@ -97,12 +108,12 @@ export function registerEnvironmentRoutes(app: EnvironmentRouteHost, core: Scope
   app.get(listRoute.path, listRoute.options, listRoute.handler as Parameters<EnvironmentRouteHost['get']>[2]);
 }
 
-async function resolveEnvironmentAgent(core: Scope, sessionId: string): Promise<IAgentScopeHandle> {
+async function resolveSession(core: Scope, sessionId: string) {
   const session = await resumeSessionById(core.accessor, sessionId);
   if (session === undefined) {
     throw new Error2(ErrorCodes.SESSION_NOT_FOUND, `session ${sessionId} does not exist`);
   }
-  return ensureMainAgent(session);
+  return session;
 }
 
 async function resolveDeclarations(core: Scope): Promise<ReadonlyMap<string, RemoteEnvironmentEntry>> {
@@ -144,34 +155,4 @@ function sendEnvironmentRouteError(
     }
   }
   throw error;
-}
-
-export function sendEnvironmentError(
-  reply: { send(payload: unknown): unknown },
-  requestId: string,
-  error: unknown,
-): boolean {
-  if (error instanceof EnvironmentError) {
-    reply.send(errEnvelope(environmentErrorCode(error.code), error.message, requestId));
-    return true;
-  }
-  if (error instanceof HandshakeError) {
-    reply.send(errEnvelope(ErrorCode.ENVIRONMENT_UNAVAILABLE, error.message, requestId));
-    return true;
-  }
-  return false;
-}
-
-function environmentErrorCode(code: EnvironmentError['code']): ErrorCode {
-  switch (code) {
-    case 'environment.not_found':
-      return ErrorCode.ENVIRONMENT_NOT_FOUND;
-    case 'environment.invalid_cwd':
-      return ErrorCode.VALIDATION_FAILED;
-    case 'environment.conflict':
-      return ErrorCode.SESSION_BUSY;
-    case 'environment.unavailable':
-    case 'environment.capability_unavailable':
-      return ErrorCode.ENVIRONMENT_UNAVAILABLE;
-  }
 }

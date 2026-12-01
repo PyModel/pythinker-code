@@ -4,7 +4,7 @@ import { LOCAL_ENVIRONMENT_ID, type EnvironmentCapability, type EnvironmentStatu
 import type { EnvironmentGenerationSnapshot } from '#/environment/environmentRegistry';
 
 export const ENVIRONMENT_ID_MAX_LENGTH = 64;
-export const RESERVED_ENVIRONMENT_IDS = ['local', 'default'] as const;
+export const RESERVED_ENVIRONMENT_IDS = [LOCAL_ENVIRONMENT_ID, 'default'] as const;
 
 const sshEnvironmentEntrySchema = z
   .object({
@@ -111,7 +111,9 @@ export function sectionEntries(
     .map(([id, entry]) => ({ id, entry: entry as RemoteEnvironmentEntry }));
 }
 
-export type EnvironmentEntryType = 'local' | 'ssh' | 'docker' | 'command';
+export const ENVIRONMENT_ENTRY_TYPES = ['local', 'ssh', 'docker', 'command'] as const;
+
+export type EnvironmentEntryType = (typeof ENVIRONMENT_ENTRY_TYPES)[number];
 
 export interface EnvironmentEntryInfo {
   readonly environmentId: string;

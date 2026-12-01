@@ -3321,6 +3321,27 @@ describe('global search switched off', () => {
     await expectOff(service);
   });
 
+  it('enables the index when global search is turned on after startup', async () => {
+    let enabled = false;
+    const config = {
+      ready: Promise.resolve(),
+      get: (domain: string) =>
+        domain === DATABASE_SECTION ? { globalSearch: enabled, search: false } : undefined,
+    } as unknown as IConfigService;
+    const service = new GlobalSearchService(staticIndex([]), makeBootstrap(home!), noopLog, config);
+    services.push(service);
+    service.syncDebounceMs = 0;
+
+    await expect(service.reindex()).rejects.toMatchObject({ reason: 'index_unavailable' });
+    await expect(service.search({ query: 'anything' })).rejects.toMatchObject({
+      reason: 'index_unavailable',
+    });
+
+    enabled = true;
+    await expect(service.reindex()).resolves.toMatchObject({ sessions: 0, documents: 0 });
+    await expect(service.search({ query: 'anything' })).resolves.toMatchObject({ items: [] });
+  });
+
   it('explicit global_search = false keeps the index off', async () => {
     const service = new GlobalSearchService(
       staticIndex([]),

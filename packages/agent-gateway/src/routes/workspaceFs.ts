@@ -10,6 +10,7 @@ import {
   IHostFolderBrowser,
   IEnvironmentService,
   isError2,
+  LOCAL_ENVIRONMENT_ID,
   type HostFileStat,
   type Scope,
 } from '@pymodel/agent-core-v2';
@@ -32,7 +33,7 @@ import { requestLog } from '../lib/requestLog';
 import { defineRoute } from '../middleware/defineRoute';
 import { ErrorCode } from '../protocol/error-codes';
 import { createEnvironmentReadStream, type EnvironmentReadStreamSource } from './fs';
-import { sendEnvironmentError } from './environment';
+import { sendEnvironmentError } from '../lib/environmentErrors';
 
 interface FsContentReply {
   type(mime: string): FsContentReply;
@@ -191,7 +192,7 @@ async function acquireFsSource(
   core: Scope,
   environmentId: string,
 ): Promise<EnvironmentReadStreamSource> {
-  if (environmentId === 'local') {
+  if (environmentId === LOCAL_ENVIRONMENT_ID) {
     return {
       hostFs: core.accessor.get(IHostFileSystem),
       lease: { track: (resource) => resource, dispose: () => {} },
@@ -226,7 +227,7 @@ async function handleFsContent(
 
   let source: EnvironmentReadStreamSource;
   try {
-    source = await acquireFsSource(core, req.query.environment_id ?? 'local');
+    source = await acquireFsSource(core, req.query.environment_id ?? LOCAL_ENVIRONMENT_ID);
   } catch (error) {
     sendAcquireError(reply, requestId, error);
     return;
@@ -347,7 +348,7 @@ async function handleFsMkdir(
 
   let source: EnvironmentReadStreamSource;
   try {
-    source = await acquireFsSource(core, req.body.environment_id ?? 'local');
+    source = await acquireFsSource(core, req.body.environment_id ?? LOCAL_ENVIRONMENT_ID);
   } catch (error) {
     sendAcquireError(reply, requestId, error);
     return;

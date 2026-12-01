@@ -6,7 +6,8 @@ import { IHostEnvironment } from '#/os/interface/hostEnvironment';
 import { IHostFileSystem } from '#/os/interface/hostFileSystem';
 import { IHostProcessService } from '#/os/interface/hostProcess';
 
-import type { Environment, EnvironmentCapability, EnvironmentPath, EnvironmentStatus } from './environment';
+import { LOCAL_ENVIRONMENT_ID, type Environment, type EnvironmentCapability, type EnvironmentPath, type EnvironmentStatus } from './environment';
+import { createEnvironmentPath, createWorkspaceMapper } from './environmentDefaults';
 
 let nextGeneration = 1;
 
@@ -27,7 +28,7 @@ export class LocalEnvironment implements Environment {
     fs: IHostFileSystem | undefined,
     process: IHostProcessService | undefined,
   ) {
-    this.identity = { environmentId: 'local', generation: `local-${nextGeneration++}` };
+    this.identity = { environmentId: LOCAL_ENVIRONMENT_ID, generation: `local-${nextGeneration++}` };
     const capabilities = new Set<EnvironmentCapability>();
     if (fs !== undefined) capabilities.add('fs');
     if (process !== undefined) capabilities.add('process');
@@ -42,22 +43,8 @@ export class LocalEnvironment implements Environment {
       homeDir: environment.homeDir,
     };
     const path = environment.pathClass === 'win32' ? win32Path : posixPath;
-    this.path = {
-      separator: path.sep as '/' | '\\',
-      delimiter: path.delimiter as ':' | ';',
-      isAbsolute: (p) => path.isAbsolute(p),
-      join: (...paths) => path.join(...paths),
-      relative: (from, to) => path.relative(from, to),
-      resolve: (...paths) => path.resolve(...paths),
-      basename: (p) => path.basename(p),
-      dirname: (p) => path.dirname(p),
-    };
-    this.workspace = {
-      mapRoots: (roots) => ({
-        workDir: path.resolve(roots.workDir),
-        additionalDirs: roots.additionalDirs?.map((root) => path.resolve(root)),
-      }),
-    };
+    this.path = createEnvironmentPath(path);
+    this.workspace = createWorkspaceMapper(path);
     this.fs = fs;
     this.process = process;
   }

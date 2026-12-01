@@ -4,7 +4,8 @@ import { unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { DeviceAuthorization } from '@pymodel/pythinker-code-oauth';
-import { ErrorCodes, log } from '@pymodel/pythinker-code-sdk';
+import {
+  isRemoteEnvironment, ErrorCodes, log } from '@pymodel/pythinker-code-sdk';
 import type {
   ApprovalRequest,
   ApprovalResponse,
@@ -470,7 +471,6 @@ export class PythinkerTUI {
         model: startupInput.cliOptions.model,
         additionalDirs: startupInput.additionalDirs,
         agentProfile: startupInput.agentProfile,
-        agentFiles: startupInput.cliOptions.agentFiles,
         environment: startupInput.cliOptions.environment,
         environmentCwd: startupInput.cliOptions.environmentCwd,
         startupNotice: startupInput.startupNotice,
@@ -560,9 +560,8 @@ export class PythinkerTUI {
             cwd: this.options.startup.environmentCwd,
           };
     const { environmentId } = environmentBinding;
-    const remoteSuggest =
-      environmentId === undefined || environmentId === 'local'
-        ? undefined
+    const remoteSuggest = !isRemoteEnvironment(environmentId)
+      ? undefined
         : async (query: string) => {
             const session = this.session;
             if (session === undefined) return undefined;
@@ -819,7 +818,7 @@ export class PythinkerTUI {
     const { startup } = this.options;
     if (startup.sessionFlag !== undefined || startup.continueLast) return 'Restoring session…';
     const environmentId = this.creationEnvironment?.environmentId ?? startup.environment;
-    if (environmentId !== undefined && environmentId !== 'local') {
+    if (isRemoteEnvironment(environmentId)) {
       return `Connecting to ${environmentId}…`;
     }
     return 'Preparing Pythinker Code…';
@@ -981,7 +980,6 @@ export class PythinkerTUI {
       // --agent/--agent-file bind the startup session only; sessions created
       // later in this process fall back to the default profile.
       agentProfile: startup.agentProfile,
-      agentFiles: startup.agentFiles?.length ? [...startup.agentFiles] : undefined,
     };
     const startupAdditionalDirs = this.options.startup.additionalDirs ?? [];
     if (startupAdditionalDirs.length > 0) {
@@ -1050,7 +1048,7 @@ export class PythinkerTUI {
         // shows the config defaults the engine would apply at createSession
         // time (model, permission, plan mode, thinking effort, context cap).
         await this.hydrateLazyConfigDefaults();
-        if (this.creationEnvironment?.environmentId !== undefined && this.creationEnvironment.environmentId !== 'local') {
+        if (isRemoteEnvironment(this.creationEnvironment?.environmentId)) {
           // The remote session is created eagerly, so the session-less
           // "No session yet" notice would contradict the live banner.
           void this.ensureSession();
@@ -2733,9 +2731,8 @@ export class PythinkerTUI {
     if (!startup.plan) {
       patch.planMode = config.defaultPlanMode === true;
     }
-    if (startup.agentProfile !== undefined || startup.agentFiles !== undefined) {
+    if (startup.agentProfile !== undefined) {
       patch.agentProfile = startup.agentProfile;
-      patch.agentFiles = startup.agentFiles?.length ? [...startup.agentFiles] : undefined;
     }
     this.setAppState(patch);
   }
@@ -2748,7 +2745,7 @@ export class PythinkerTUI {
     const session = this.session;
     if (session !== undefined) {
       const binding = await session.getEnvironment();
-      if (binding.environmentId !== 'local' && binding.cwd === undefined) {
+      if (isRemoteEnvironment(binding.environmentId) && binding.cwd === undefined) {
         throw new Error(
           `Cannot start a new session on ${binding.environmentId}: the current binding has no working directory`,
         );
@@ -2811,9 +2808,6 @@ export class PythinkerTUI {
       if (this.state.appState.agentProfile !== undefined) {
         options.agentProfile = this.state.appState.agentProfile;
       }
-      if (this.state.appState.agentFiles !== undefined) {
-        options.agentFiles = [...this.state.appState.agentFiles];
-      }
       if (this.options.startup.environment !== undefined) {
         options.environmentId = this.options.startup.environment;
         options.environmentCwd = this.options.startup.environmentCwd;
@@ -2870,7 +2864,7 @@ export class PythinkerTUI {
 
   private async lazyCreateSession(): Promise<Session | undefined> {
     const environmentId = this.creationEnvironment?.environmentId ?? this.options.startup.environment;
-    const progress = environmentId !== undefined && environmentId !== 'local'
+    const progress = isRemoteEnvironment(environmentId)
       ? this.showProgressSpinner(`Connecting to ${environmentId}…`)
       : undefined;
     let ready = false;
@@ -2883,25 +2877,9 @@ export class PythinkerTUI {
         this.showError(`Failed to start a session: ${msg}`);
         return undefined;
       }
-      this.resetSessionRuntime({ keepQueuedMessages: true });
-      await this.setSession(session, 0);
-      this.setAppState({ sessionId: session.id });
-      try {
-        await this.activateRuntime();
-        await this.syncRuntimeState(session);
-      } catch (error) {
-        this.sessionEventHandler.startSubscription();
-        const msg = formatErrorMessage(error);
-        this.showError(`Post-create setup failed: ${msg}`);
+      if (!(await this.finishSessionAssembly(session, { keepQueuedMessages: true }))) {
         return undefined;
       }
-      try {
-        await this.refreshSkillCommands(session);
-        await this.refreshPluginCommands(session);
-      } catch {
-        /* keep the new session usable even if dynamic skills fail */
-      }
-      this.sessionEventHandler.startSubscription();
       void this.showSessionWarnings(session);
       // The session-only thinking override was consumed by this session; the
       // runtime status now owns the displayed effort.
@@ -3379,25 +3357,9 @@ export class PythinkerTUI {
         return;
       }
 
-      this.resetSessionRuntime();
-      await this.setSession(session, 0);
-      this.setAppState({ sessionId: session.id });
-      try {
-        await this.activateRuntime();
-        await this.syncRuntimeState(session);
-      } catch (error) {
-        this.sessionEventHandler.startSubscription();
-        const msg = formatErrorMessage(error);
-        this.showError(`Post-create setup failed: ${msg}`);
+      if (!(await this.finishSessionAssembly(session, {}))) {
         return;
       }
-      try {
-        await this.refreshSkillCommands(this.session);
-        await this.refreshPluginCommands(this.session);
-      } catch {
-        /* keep the new session usable even if dynamic skills fail */
-      }
-      this.sessionEventHandler.startSubscription();
       this.clearTranscriptAndRedraw();
       this.showStatus(`Started a new session (${session.id}).`);
       void this.showSessionWarnings(session);
@@ -3406,6 +3368,39 @@ export class PythinkerTUI {
     } finally {
       progress.stop({ ok: ready, label: ready ? 'New session ready.' : 'New session setup failed.' });
     }
+  }
+
+  /**
+   * Wire a freshly created session into the running TUI: reset per-session
+   * state, swap the session, sync the runtime, refresh dynamic commands, and
+   * start the event subscription. Shared by lazy first creation and `/new` so
+   * both paths cannot drift.
+   */
+  private async finishSessionAssembly(
+    session: Session,
+    options: { readonly keepQueuedMessages?: boolean },
+  ): Promise<boolean> {
+    this.resetSessionRuntime(
+      options.keepQueuedMessages === true ? { keepQueuedMessages: true } : undefined,
+    );
+    await this.setSession(session, 0);
+    this.setAppState({ sessionId: session.id });
+    try {
+      await this.activateRuntime();
+      await this.syncRuntimeState(session);
+    } catch (error) {
+      this.sessionEventHandler.startSubscription();
+      this.showError(`Post-create setup failed: ${formatErrorMessage(error)}`);
+      return false;
+    }
+    try {
+      await this.refreshSkillCommands(session);
+      await this.refreshPluginCommands(session);
+    } catch {
+      /* keep the new session usable even if dynamic skills fail */
+    }
+    this.sessionEventHandler.startSubscription();
+    return true;
   }
 
   /** Surface config.toml load warnings (degraded or kept-previous config) in the status bar. */
@@ -4521,6 +4516,7 @@ export class PythinkerTUI {
     const previousOnDisplaced = this.editorReplacementOnDisplaced;
     const previousOnReplaced = this.editorReplacementOnReplaced;
     const previousOwner = this.editorReplacementOwner;
+    const previousPanel = this.editorReplacementPanel;
     this.editorReplacementOnDisplaced = onDisplaced;
     this.editorReplacementOnReplaced = onReplaced;
     this.editorReplacementOwner = owner;
@@ -4528,6 +4524,9 @@ export class PythinkerTUI {
     this.state.editorReplacementMounted = true;
     this.editorReplacementPanel = panel;
     setEditorSlot(this.state, panel);
+    if (previousPanel !== undefined && previousPanel !== panel && hasDispose(previousPanel)) {
+      previousPanel.dispose();
+    }
     if (!this.state.notifyPanel.focused) this.state.ui.setFocus(panel);
     this.state.ui.requestRender();
     previousOnDisplaced?.();
@@ -4940,7 +4939,7 @@ export class PythinkerTUI {
 
   private resolveApprovalEnvironment(): string | undefined {
     const environment = this.state.appState.environment;
-    if (environment === undefined || environment.environmentId === 'local') return undefined;
+    if (environment === undefined || !isRemoteEnvironment(environment.environmentId)) return undefined;
     return `${environment.type}:${environment.environmentId}`;
   }
 

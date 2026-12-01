@@ -1,6 +1,7 @@
 import { ErrorCodes, Error2 } from '#/errors';
 import { getShellPathBridge } from '#/_base/execEnv/shellPathBridge';
 import type { HostEnvironmentInfo } from '#/os/interface/hostEnvironment';
+import { isWithinWorkspace } from '#/session/workspaceContext/workspacePaths';
 
 import type { Environment, EnvironmentBinding, EnvironmentPath, EnvironmentWorkspaceRoots } from './environment';
 import { DEFAULT_ENVIRONMENT_HOST, POSIX_ENVIRONMENT_PATH, POSIX_ENVIRONMENT_WORKSPACE } from './environmentDefaults';
@@ -38,17 +39,11 @@ export class EnvironmentWorkspaceView {
 
   assertAllowed(path: string): string {
     const resolved = this.path.resolve(path);
-    if (this.roots.some((root) => contains(this.path, root, resolved))) return resolved;
+    if (isWithinWorkspace(this.path, this.workDir, this.additionalDirs, resolved)) return resolved;
     throw new Error2(
       ErrorCodes.FS_PATH_ESCAPES,
       `path ${path} is outside environment workspace ${this.binding.environmentId}`,
       { details: { path: resolved } },
     );
   }
-}
-
-function contains(path: EnvironmentPath, root: string, candidate: string): boolean {
-  const relative = path.relative(root, candidate);
-  if (relative === '') return true;
-  return relative !== '..' && !relative.startsWith(`..${path.separator}`) && !path.isAbsolute(relative);
 }

@@ -1,39 +1,25 @@
 import {
-  builtinProductSkillsEnabled,
-  visibleBuiltinSkills,
   Error2,
   ErrorCodes,
-  EXTRA_SKILL_DIRS_SECTION,
   IAgentEnvironmentBindingService,
   IAgentEnvironmentService,
   IAgentSkillService,
   IBootstrapService,
-  IConfigService,
   IFileService,
-  IFlagService,
-  IPluginService,
   ISessionContext,
   ISessionIndex,
   ISessionMediaStore,
   ISessionSkillCatalog,
-  ISkillDiscovery,
   ITelemetryService,
+  IWorkspaceInstanceManager,
   IWorkspaceService,
-  InMemorySkillCatalog,
+  isRemoteEnvironment,
   isUserActivatableSkillType,
   reloadOnStale,
   resumeSessionById,
-  MERGE_ALL_AVAILABLE_SKILLS_SECTION,
-  SKILL_SOURCE_PRIORITY,
-  configuredRoots,
-  projectRootsForDirs,
   sessionMediaOriginalsDir,
-  userRoots,
   type ISessionScopeHandle,
   type Scope,
-  type SkillDefinition,
-  type ExtraSkillDirsConfig,
-  type MergeAllAvailableSkillsConfig,
   IAgentProfileService,
 } from '@pymodel/agent-core-v2';
 import { join } from 'node:path';
@@ -63,7 +49,7 @@ import {
 import { workspaceIdParamSchema } from '../protocol/rest-workspace';
 import type { SkillDescriptor } from '../protocol/skill';
 import { parseActionSuffix } from './action-suffix';
-import { sendEnvironmentError } from './environment';
+import { sendEnvironmentError } from '../lib/environmentErrors';
 import {
   sendMappedError as sendSessionMappedError,
   sessionConflictErrors,
@@ -176,10 +162,17 @@ export function registerSkillsRoutes(app: SkillsRouteHost, core: Scope): void {
         );
         return;
       }
-      const skills = (
-        await listWorkspaceSkillsForRoots(core, ws.root, ws.additionalDirs)
-      ).map(toProtocolSkill);
-      reply.send(okEnvelope({ skills }, req.id));
+      const lease = await core.accessor
+        .get(IWorkspaceInstanceManager)
+        .acquire({ workspaceId: ws.id, root: ws.root });
+      try {
+        const catalog = lease.instance.program.skills;
+        await catalog.ready;
+        const skills = catalog.catalog.listSkills().map(toProtocolSkill);
+        reply.send(okEnvelope({ skills }, req.id));
+      } finally {
+        lease.dispose();
+      }
     },
   );
   app.get(
@@ -241,7 +234,7 @@ export function registerSkillsRoutes(app: SkillsRouteHost, core: Scope): void {
           if (attachments.length > 0) {
             if (contentHasPathRefs(attachments)) {
               const mainAgent = await ensureMainAgentHandle(resolved.handle);
-              if (mainAgent.accessor.get(IAgentEnvironmentBindingService).current.environmentId !== 'local') {
+              if (isRemoteEnvironment(mainAgent.accessor.get(IAgentEnvironmentBindingService).current.environmentId)) {
                 throw new Error2(
                   ErrorCodes.REQUEST_INVALID,
                   'file attachments by server-local path require the local environment',
@@ -329,61 +322,6 @@ export function registerSkillsRoutes(app: SkillsRouteHost, core: Scope): void {
     activateSkillRoute.options,
     activateSkillRoute.handler as Parameters<SkillsRouteHost['post']>[2],
   );
-}
-
-async function listWorkspaceSkillsForRoots(
-  core: Scope,
-  workDir: string,
-  additionalDirs: readonly string[],
-): Promise<readonly SkillDefinition[]> {
-  const discovery = core.accessor.get(ISkillDiscovery);
-  const bootstrap = core.accessor.get(IBootstrapService);
-  const plugins = core.accessor.get(IPluginService);
-  const config = core.accessor.get(IConfigService);
-  const flags = core.accessor.get(IFlagService);
-  await config.ready;
-  const extraSkillDirs = config.get<ExtraSkillDirsConfig>(EXTRA_SKILL_DIRS_SECTION) ?? [];
-  const mergeAllAvailableSkills =
-    config.get<MergeAllAvailableSkillsConfig>(MERGE_ALL_AVAILABLE_SKILLS_SECTION) ?? true;
-  const explicitDirs = bootstrap.args.skillDirs ?? [];
-  const useExplicitDirs = explicitDirs.length > 0;
-  const rootOptions = { mergeAllAvailableSkills };
-
-  const [userRootList, projectRootList, explicitRootList, extraRootList, pluginRootList] = await Promise.all([
-    useExplicitDirs ? Promise.resolve([]) : userRoots(bootstrap.homeDir, bootstrap.osHomeDir, rootOptions),
-    useExplicitDirs
-      ? Promise.resolve([])
-      : projectRootsForDirs([workDir, ...additionalDirs], rootOptions),
-    useExplicitDirs
-      ? configuredRoots(explicitDirs, workDir, bootstrap.osHomeDir, 'user')
-      : Promise.resolve([]),
-    configuredRoots(extraSkillDirs, workDir, bootstrap.osHomeDir, 'extra'),
-    plugins.pluginSkillRoots(),
-  ]);
-  const [user, project, explicit, extra, plugin] = await Promise.all([
-    discovery.discover(userRootList),
-    discovery.discover(projectRootList),
-    discovery.discover(explicitRootList),
-    discovery.discover(extraRootList),
-    discovery.discover(pluginRootList),
-  ]);
-
-  const catalog = new InMemorySkillCatalog();
-  const ordered = [
-    {
-      skills: visibleBuiltinSkills(builtinProductSkillsEnabled(config), flags),
-      priority: SKILL_SOURCE_PRIORITY.builtin,
-    },
-    { skills: plugin.skills, priority: SKILL_SOURCE_PRIORITY.plugin },
-    { skills: extra.skills, priority: SKILL_SOURCE_PRIORITY.extra },
-    { skills: user.skills, priority: SKILL_SOURCE_PRIORITY.user },
-    { skills: explicit.skills, priority: SKILL_SOURCE_PRIORITY.user },
-    { skills: project.skills, priority: SKILL_SOURCE_PRIORITY.workspace },
-  ].toSorted((a, b) => a.priority - b.priority);
-  for (const { skills } of ordered) {
-    for (const skill of skills) catalog.register(skill, { replace: true });
-  }
-  return catalog.listSkills();
 }
 
 type SkillElement = ReturnType<ISessionSkillCatalog['catalog']['listSkills']>[number];

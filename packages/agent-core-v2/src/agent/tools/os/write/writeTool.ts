@@ -2,7 +2,7 @@ import { dirname } from 'pathe';
 
 import { type HostFileStat, type IHostFileSystem } from '#/os/interface/hostFileSystem';
 import { isHostFsNotFound } from '#/os/interface/hostFsErrors';
-import { acquireOrWhenReady, IAgentEnvironmentService, pinnedGeneration } from '#/agent/environmentBinding/agentEnvironment';
+import { acquireOrWhenReady, IAgentEnvironmentService, environmentGenerationChanged, pinnedGeneration } from '#/agent/environmentBinding/agentEnvironment';
 import { IAgentPlanService } from '#/features/plan/plan';
 import { EnvironmentWorkspaceView } from '#/environment/environmentWorkspaceView';
 import { ISessionSkillCatalog } from '#/features/skill/session/skillCatalog';
@@ -93,7 +93,7 @@ export class WriteTool implements IWriteTool {
         execute: async () => {
           const lease = await acquireOrWhenReady(this.environment, ['fs']);
           try {
-            if (expectedGeneration !== undefined && lease.environment.identity.generation !== expectedGeneration) {
+            if (environmentGenerationChanged(lease.environment, expectedGeneration)) {
               return { isError: true, output: 'Environment changed before execution. Retry the tool call.' };
             }
             const denied = await sensitiveTargetError(lease.environment.fs!, args.path, path);

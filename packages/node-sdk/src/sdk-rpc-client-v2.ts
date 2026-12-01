@@ -52,8 +52,9 @@
  *   the engine has no import capability of its own. `createSession`'s
  *   `model` / `thinking` / `permission` options are applied in this batch
  *   too (default-profile bind + permission mode).
- * - `getEnvironment` uses the klient agent facade; `listEnvironments`
- *   reads the workspace registry.
+ * - `getEnvironment` reads the session workdir, falling back to the main
+ *   agent binding when it exists; `listEnvironments` reads the workspace
+ *   registry and keeps only the environments this session can use.
  *   `createSession`'s `environmentId` / `environmentCwd` options ride the
  *   engine's own `mainAgentBinding` + environment seed path. The constructor
  *   attaches the `remote-exec` environment provider with the region CDN
@@ -172,7 +173,6 @@ import {
   IAgentPluginService,
   IAgentLifecycleService,
   IAgentEnvironmentBindingService,
-  IAgentEnvironmentService,
   IAgentLoopService,
   IAgentPermissionModeService,
   IAgentPermissionRulesService,
@@ -214,16 +214,18 @@ import {
   ITelemetryService,
   IWorkspaceAliases,
   ISessionActivityView,
+  IWorkspaceFsService,
   IWorkspaceInstanceManager,
   IEnvironmentService,
   IEnvironmentDeclarationService,
+  isRemoteEnvironment,
+  LOCAL_ENVIRONMENT_ID,
   closeSessionById,
   followSessionLifecycles,
   getLiveSessionById,
   isError2,
   programForSession,
   environmentEntryInfo,
-  snapshotAgentEnvironmentBinding,
   resumeSessionById,
   sessionDirOf,
   workspacePersistenceScope,
@@ -736,16 +738,11 @@ export class SDKRpcClientV2 extends SDKRpcClientBase {
   }
 
   override async getWorkspaceAdditionalDirs(workDir: string): Promise<readonly string[]> {
-    const lease = await this.engineAccessor
-      .get(IWorkspaceInstanceManager)
-      .acquire({ root: normalizeRequiredWorkDir('getWorkspaceAdditionalDirs', workDir) });
-    try {
-      const dirs = lease.instance.program.dirs;
+    return this.withWorkspaceInstance('getWorkspaceAdditionalDirs', workDir, async (instance) => {
+      const dirs = instance.program.dirs;
       await dirs.ready;
       return [...dirs.additionalDirs];
-    } finally {
-      lease.dispose();
-    }
+    });
   }
 
   /**
@@ -768,7 +765,7 @@ export class SDKRpcClientV2 extends SDKRpcClientBase {
         `suggestFiles ${where}${issue?.message ?? 'invalid input'}`,
       );
     }
-    const suggest = async (fs: { suggest(input: typeof parsed.data): Promise<{ items: readonly { path: string; name: string; kind: 'file' | 'directory' | 'symlink'; match_positions: readonly number[] }[]; truncated: boolean }> }) => {
+    const suggest = async (fs: IWorkspaceFsService) => {
       const result = await fs.suggest(parsed.data);
       return {
         items: result.items.map((item) => ({
@@ -1535,19 +1532,21 @@ export class SDKRpcClientV2 extends SDKRpcClientBase {
         );
       }
     }
+    const mainAgentBinding =
+      !isRemoteEnvironment(input.environmentId) && input.agentProfile === undefined
+        ? undefined
+        : {
+            profile: input.agentProfile ?? DEFAULT_AGENT_PROFILE_NAME,
+            model: input.model,
+            thinking: input.thinking,
+          };
     const handle = await this.engineAccessor.get(ISessionManager).create({
       sessionId: input.id,
       workDir,
       additionalDirs: input.additionalDirs,
       environmentId: input.environmentId,
       environmentCwd: input.environmentCwd,
-      mainAgentBinding: input.environmentId === undefined || input.environmentId === 'local'
-        ? undefined
-        : {
-            profile: DEFAULT_AGENT_PROFILE_NAME,
-            model: input.model,
-            thinking: input.thinking,
-          },
+      mainAgentBinding,
     });
     // Wired before the optional main-agent materialization so a profile-bind
     // warning (oversized AGENTS.md) reaches the listeners like v1's create.
@@ -1559,7 +1558,7 @@ export class SDKRpcClientV2 extends SDKRpcClientBase {
     ) {
       const agent = await this.materializeMainAgent(
         handle,
-        input.environmentId === undefined || input.environmentId === 'local'
+        !isRemoteEnvironment(input.environmentId)
           ? { model: input.model, thinking: input.thinking }
           : undefined,
       );
@@ -2038,10 +2037,11 @@ export class SDKRpcClientV2 extends SDKRpcClientBase {
       throw new PythinkerError(ErrorCodes.AGENT_NOT_FOUND, 'Main agent was not found');
     }
     const profile = agent.accessor.get(IAgentProfileService);
-    if (binding !== undefined || profile.data().profileName === undefined) {
+    const current = profile.data();
+    if (binding !== undefined || current.profileName === undefined) {
       try {
         await profile.bind({
-          profile: DEFAULT_AGENT_PROFILE_NAME,
+          profile: current.profileName ?? DEFAULT_AGENT_PROFILE_NAME,
           model: binding?.model,
           thinking: binding?.thinking,
         });
@@ -2145,12 +2145,21 @@ export class SDKRpcClientV2 extends SDKRpcClientBase {
       environmentId: options.environmentId,
       environmentCwd: options.environmentCwd,
     });
-    return { environmentId: binding.environmentId ?? 'local', cwd: binding.environmentCwd };
+    return { environmentId: binding.environmentId ?? LOCAL_ENVIRONMENT_ID, cwd: binding.environmentCwd };
+  }
+
+  private environmentBindingFor(sessionId: string): AgentEnvironmentBinding {
+    const session = this.requireLiveSession(sessionId);
+    const agent = session.accessor.get(IAgentLifecycleService).handleOf(MAIN_AGENT_ID);
+    if (agent !== undefined) {
+      return agent.accessor.get(IAgentEnvironmentBindingService).current;
+    }
+    const workdir = session.accessor.get(ISessionWorkdir);
+    return { environmentId: workdir.environmentId, cwd: workdir.cwd };
   }
 
   override async getEnvironment(input: SessionIdRpcInput): Promise<AgentEnvironmentBinding> {
-    const agent = await this.agentFacade(input.sessionId);
-    return agent.getEnvironment();
+    return this.environmentBindingFor(input.sessionId);
   }
 
   /**
@@ -2158,33 +2167,44 @@ export class SDKRpcClientV2 extends SDKRpcClientBase {
    * with the resolved declaration (type).
    */
   override async getEnvironmentState(input: SessionIdRpcInput): Promise<SessionEnvironmentState> {
-    const agent = await this.agentScope(input.sessionId);
-    const { binding, environment } = snapshotAgentEnvironmentBinding(
-      agent.accessor.get(IAgentEnvironmentBindingService),
-      agent.accessor.get(IAgentEnvironmentService),
-    );
-    if (environment === undefined) {
-      return { ...binding, type: binding.environmentId === 'local' ? 'local' : 'command', status: 'disposed' };
-    }
+    const binding = this.environmentBindingFor(input.sessionId);
+    const environment = this.engineAccessor
+      .get(IEnvironmentService)
+      .snapshot()
+      .environments.find((candidate) => candidate.environmentId === binding.environmentId);
     const declarations = await this.engineAccessor.get(IEnvironmentDeclarationService).declarations();
     const entry = declarations?.entries.find((declaration) => declaration.id === binding.environmentId)?.entry;
+    if (environment === undefined) {
+      const type =
+        binding.environmentId === LOCAL_ENVIRONMENT_ID
+          ? 'local'
+          : entry !== undefined && !('command' in entry)
+            ? entry.type
+            : 'command';
+      return { ...binding, type, status: 'disposed' };
+    }
     const info = environmentEntryInfo(environment, entry);
     return { ...binding, type: info.type, status: info.status, connectError: info.connectError };
   }
 
   /**
    * The app's environment registry snapshot (status) joined with the resolved
-   * declarations (type).
+   * declarations (type), filtered to the environments this session can use.
    */
   override async listEnvironments(input: SessionIdRpcInput): Promise<SessionEnvironmentsInfo> {
-    this.requireLiveSession(input.sessionId);
+    const binding = this.environmentBindingFor(input.sessionId);
     const declarations = await this.engineAccessor.get(IEnvironmentDeclarationService).declarations();
     const entries = new Map((declarations?.entries ?? []).map((declaration) => [declaration.id, declaration.entry]));
+    const visible = new Set<string>([LOCAL_ENVIRONMENT_ID, binding.environmentId, ...entries.keys()]);
     return {
-      environments: this.engineAccessor.get(IEnvironmentService).snapshot().environments.map((environment) => {
-        const { defaultCwd: _defaultCwd, ...info } = environmentEntryInfo(environment, entries.get(environment.environmentId));
-        return info;
-      }),
+      environments: this.engineAccessor
+        .get(IEnvironmentService)
+        .snapshot()
+        .environments.filter((environment) => visible.has(environment.environmentId))
+        .map((environment) => {
+          const { defaultCwd: _defaultCwd, ...info } = environmentEntryInfo(environment, entries.get(environment.environmentId));
+          return info;
+        }),
     };
   }
 

@@ -1,15 +1,9 @@
 import { Emitter, type Event } from '#/_base/event';
 
-import type { Environment, EnvironmentBinding, EnvironmentCapability, EnvironmentLease } from './environment';
+import { EnvironmentError, type Environment, type EnvironmentBinding, type EnvironmentCapability, type EnvironmentErrorCode, type EnvironmentLease } from './environment';
 
-export type EnvironmentErrorCode = 'environment.not_found' | 'environment.unavailable' | 'environment.capability_unavailable' | 'environment.conflict' | 'environment.invalid_cwd';
-
-export class EnvironmentError extends Error {
-  constructor(readonly code: EnvironmentErrorCode, message: string, options?: { readonly cause?: unknown }) {
-    super(message, options);
-    this.name = 'EnvironmentError';
-  }
-}
+export { EnvironmentError };
+export type { EnvironmentErrorCode };
 
 export interface EnvironmentResource {
   dispose(): void | Promise<void>;

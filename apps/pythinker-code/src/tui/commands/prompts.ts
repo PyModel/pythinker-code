@@ -233,7 +233,7 @@ export function promptFeedbackAttachment(
         resolve(undefined);
       },
     });
-    host.mountEditorReplacement(picker);
+    host.mountEditorReplacement(picker, undefined, () => resolve(undefined));
   });
 }
 

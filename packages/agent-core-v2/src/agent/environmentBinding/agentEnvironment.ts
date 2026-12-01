@@ -51,10 +51,30 @@ export function pinnedGeneration(environment: Environment): string | undefined {
   return environmentIsReady(environment) ? environment.identity.generation : undefined;
 }
 
+export function environmentGenerationChanged(
+  environment: Environment,
+  expected: string | undefined,
+): boolean {
+  return expected !== undefined && environment.identity.generation !== expected;
+}
+
 export interface EnvironmentTempTarget {
   readonly fs: IHostFileSystem;
   readonly path: EnvironmentPath;
   readonly dir: string;
+}
+
+export function environmentTempDir(
+  environment: Environment,
+  subdir: string,
+  localTempDir?: string,
+): string | undefined {
+  const path = environment.path;
+  const tempDir =
+    environment.host?.tempDir ??
+    (environment.identity.environmentId === LOCAL_ENVIRONMENT_ID ? localTempDir : undefined);
+  if (path === undefined || tempDir === undefined) return undefined;
+  return path.join(tempDir, 'pythinker-code', subdir);
 }
 
 export function environmentTempTarget(
@@ -72,11 +92,9 @@ export function environmentTempTarget(
     const environment = lease.environment;
     const fs = environment.fs;
     const path = environment.path;
-    const tempDir =
-      environment.host?.tempDir ??
-      (environment.identity.environmentId === LOCAL_ENVIRONMENT_ID ? localTempDir : undefined);
-    if (fs === undefined || path === undefined || tempDir === undefined) return undefined;
-    return { fs, path, dir: path.join(tempDir, 'pythinker-code', subdir) };
+    const dir = environmentTempDir(environment, subdir, localTempDir);
+    if (fs === undefined || path === undefined || dir === undefined) return undefined;
+    return { fs, path, dir };
   } finally {
     lease.dispose();
   }

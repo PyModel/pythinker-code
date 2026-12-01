@@ -1,3 +1,4 @@
+import { LOCAL_ENVIRONMENT_ID, realpathExistingPrefix } from '#/environment/environment';
 import {
   type FsDiffRequest,
   type FsDiffResponse,
@@ -130,7 +131,7 @@ export class WorkspaceFsService implements IWorkspaceFsService {
     @IEnvironmentService private readonly resolver: EnvironmentResolver,
     @ITelemetryService private readonly telemetry: ITelemetryService,
     @IWorkspaceGitService private readonly git: IWorkspaceGitService,
-    private readonly environmentId = 'local',
+    private readonly environmentId = LOCAL_ENVIRONMENT_ID,
   ) {
     this.workspaceId = workspace.workspaceId;
     this.path = resolver.inspect({ environmentId }).path ?? POSIX_ENVIRONMENT_PATH;
@@ -1424,22 +1425,8 @@ export class WorkspaceFsService implements IWorkspaceFsService {
     return (await this.realRootPairs()).map((pair) => pair.real);
   }
 
-  private async realpathExistingPrefix(abs: string): Promise<string> {
-    const tail: string[] = [];
-    let current = abs;
-    for (let i = 0; i < 256; i++) {
-      try {
-        const real = await this.hostFs.realpath(current);
-        return tail.length === 0 ? real : this.path.join(real, ...tail.toReversed());
-      } catch (error) {
-        if (!isMissingPathError(error)) throw error;
-        const parent = this.path.dirname(current);
-        if (parent === current) return abs;
-        tail.push(this.path.basename(current));
-        current = parent;
-      }
-    }
-    return abs;
+  private realpathExistingPrefix(abs: string): Promise<string> {
+    return realpathExistingPrefix(this.hostFs, this.path, abs, isMissingPathError);
   }
 
   private async resolveWithin(inputPath: string, allowExternalSymlinks = false): Promise<string> {

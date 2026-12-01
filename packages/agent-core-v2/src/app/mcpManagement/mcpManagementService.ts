@@ -1,3 +1,4 @@
+import { LOCAL_ENVIRONMENT_ID } from '#/environment/environment';
 import { randomUUID } from 'node:crypto';
 
 import { normalize } from 'pathe';
@@ -188,7 +189,7 @@ export class McpManagementService extends Disposable implements IMcpManagementSe
       log: this.log,
       stdioCwd,
       environmentResolver: this.environmentResolver,
-      environmentId: 'local',
+      environmentId: LOCAL_ENVIRONMENT_ID,
       oauthService: this.oauth,
       resolveClientName: () => this.identity.current().slug,
       resolveDefaults: () => ({

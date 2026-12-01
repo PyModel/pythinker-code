@@ -63,7 +63,7 @@ export {
   redact,
   resolveGlobalLogPath,
 } from '#/logging/index';
-export { resolvePythinkerHome } from '@pymodel/agent-core-v2';
+export { isRemoteEnvironment, LOCAL_ENVIRONMENT_ID, resolvePythinkerHome } from '@pymodel/agent-core-v2';
 export type { LogContext, LogLevel, LogPayload, Logger } from '#/logging/index';
 
 export { effectiveModelAlias, loadRuntimeConfigSafe } from '#/config/index';
