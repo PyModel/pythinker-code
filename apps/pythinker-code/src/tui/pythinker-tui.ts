@@ -4521,6 +4521,7 @@ export class PythinkerTUI {
     const previousOnDisplaced = this.editorReplacementOnDisplaced;
     const previousOnReplaced = this.editorReplacementOnReplaced;
     const previousOwner = this.editorReplacementOwner;
+    const previousPanel = this.editorReplacementPanel;
     this.editorReplacementOnDisplaced = onDisplaced;
     this.editorReplacementOnReplaced = onReplaced;
     this.editorReplacementOwner = owner;
@@ -4528,6 +4529,9 @@ export class PythinkerTUI {
     this.state.editorReplacementMounted = true;
     this.editorReplacementPanel = panel;
     setEditorSlot(this.state, panel);
+    if (previousPanel !== undefined && previousPanel !== panel && hasDispose(previousPanel)) {
+      previousPanel.dispose();
+    }
     if (!this.state.notifyPanel.focused) this.state.ui.setFocus(panel);
     this.state.ui.requestRender();
     previousOnDisplaced?.();
