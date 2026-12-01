@@ -33,7 +33,7 @@ import { requestLog } from '../lib/requestLog';
 import { defineRoute } from '../middleware/defineRoute';
 import { ErrorCode } from '../protocol/error-codes';
 import { createEnvironmentReadStream, type EnvironmentReadStreamSource } from './fs';
-import { sendEnvironmentError } from './environment';
+import { sendEnvironmentError } from '../lib/environmentErrors';
 
 interface FsContentReply {
   type(mime: string): FsContentReply;

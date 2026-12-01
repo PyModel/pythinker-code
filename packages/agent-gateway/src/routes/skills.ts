@@ -49,7 +49,7 @@ import {
 import { workspaceIdParamSchema } from '../protocol/rest-workspace';
 import type { SkillDescriptor } from '../protocol/skill';
 import { parseActionSuffix } from './action-suffix';
-import { sendEnvironmentError } from './environment';
+import { sendEnvironmentError } from '../lib/environmentErrors';
 import {
   sendMappedError as sendSessionMappedError,
   sessionConflictErrors,

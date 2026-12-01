@@ -8,16 +8,15 @@ import {
   LOCAL_ENVIRONMENT_ID,
   environmentEntryInfo,
   resumeSessionById,
-  EnvironmentError,
   isError2,
   type RemoteEnvironmentEntry,
   type EnvironmentBinding,
   type EnvironmentGenerationSnapshot,
   type Scope,
 } from '@pymodel/agent-core-v2';
-import { HandshakeError } from '@pymodel/agent-core-v2/remote';
 
 import { errEnvelope, okEnvelope } from '../envelope';
+import { sendEnvironmentError } from '../lib/environmentErrors';
 import { defineRoute } from '../middleware/defineRoute';
 import { ErrorCode } from '../protocol/error-codes';
 import {
@@ -151,34 +150,4 @@ function sendEnvironmentRouteError(
     }
   }
   throw error;
-}
-
-export function sendEnvironmentError(
-  reply: { send(payload: unknown): unknown },
-  requestId: string,
-  error: unknown,
-): boolean {
-  if (error instanceof EnvironmentError) {
-    reply.send(errEnvelope(environmentErrorCode(error.code), error.message, requestId));
-    return true;
-  }
-  if (error instanceof HandshakeError) {
-    reply.send(errEnvelope(ErrorCode.ENVIRONMENT_UNAVAILABLE, error.message, requestId));
-    return true;
-  }
-  return false;
-}
-
-function environmentErrorCode(code: EnvironmentError['code']): ErrorCode {
-  switch (code) {
-    case 'environment.not_found':
-      return ErrorCode.ENVIRONMENT_NOT_FOUND;
-    case 'environment.invalid_cwd':
-      return ErrorCode.VALIDATION_FAILED;
-    case 'environment.conflict':
-      return ErrorCode.SESSION_BUSY;
-    case 'environment.unavailable':
-    case 'environment.capability_unavailable':
-      return ErrorCode.ENVIRONMENT_UNAVAILABLE;
-  }
 }
