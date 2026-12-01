@@ -223,5 +223,15 @@ export function createProgram(
     onMain(opts);
   });
 
+  program.hook('preSubcommand', (thisCommand, subcommand) => {
+    const root = thisCommand.opts<{ environment?: string; environmentCwd?: string }>();
+    if (root.environment === undefined && root.environmentCwd === undefined) return;
+    if (subcommand.name() === 'acp') return;
+    const flag = root.environment !== undefined ? '--environment' : '--environment-cwd';
+    thisCommand.error(
+      `error: ${flag} cannot be used with '${subcommand.name()}': the environment is bound when a session is created.`,
+    );
+  });
+
   return program;
 }
