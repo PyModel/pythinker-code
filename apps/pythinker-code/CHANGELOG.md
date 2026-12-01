@@ -1,5 +1,53 @@
 # @pymodel/pythinker-code
 
+## 4.0.0
+
+### Major Changes
+
+- [#425](https://github.com/PyModel/pythinker-code/pull/425) [`c620eb0`](https://github.com/PyModel/pythinker-code/commit/c620eb05f11f1aa204245c8760906bf2c582b8b0) Thanks [@elkaix](https://github.com/elkaix)! - Remove the session runtime switch route and the SDK runtime binding methods; sessions bind their environment at creation and restore it on resume.
+
+### Minor Changes
+
+- [#420](https://github.com/PyModel/pythinker-code/pull/420) [`f11ae38`](https://github.com/PyModel/pythinker-code/commit/f11ae38d87144f1ab0b50f470579874a156c376a) Thanks [@elkaix](https://github.com/elkaix)! - Add SSH, Docker, and custom-command execution environments for new sessions; define them under `[environments]` and pass `--environment <id>` (optionally `--environment-cwd <path>`) when you start a session.
+
+### Patch Changes
+
+- [#420](https://github.com/PyModel/pythinker-code/pull/420) [`f11ae38`](https://github.com/PyModel/pythinker-code/commit/f11ae38d87144f1ab0b50f470579874a156c376a) Thanks [@elkaix](https://github.com/elkaix)! - Queue ACP requests that arrive during startup instead of failing them.
+
+- [#425](https://github.com/PyModel/pythinker-code/pull/425) [`c620eb0`](https://github.com/PyModel/pythinker-code/commit/c620eb05f11f1aa204245c8760906bf2c582b8b0) Thanks [@elkaix](https://github.com/elkaix)! - Apply `--agent` and `--agent-file` to the interactive session instead of ignoring them.
+
+- [#420](https://github.com/PyModel/pythinker-code/pull/420) [`f11ae38`](https://github.com/PyModel/pythinker-code/commit/f11ae38d87144f1ab0b50f470579874a156c376a) Thanks [@elkaix](https://github.com/elkaix)! - Keep archived sessions out of session lists right after they are archived.
+
+- [#420](https://github.com/PyModel/pythinker-code/pull/420) [`f11ae38`](https://github.com/PyModel/pythinker-code/commit/f11ae38d87144f1ab0b50f470579874a156c376a) Thanks [@elkaix](https://github.com/elkaix)! - Stop reporting model changes when a custom provider registry only reorders fields, and apply its maximum output size to models.
+
+- [#425](https://github.com/PyModel/pythinker-code/pull/425) [`c620eb0`](https://github.com/PyModel/pythinker-code/commit/c620eb05f11f1aa204245c8760906bf2c582b8b0) Thanks [@elkaix](https://github.com/elkaix)! - Report a disconnected declared environment with its real type instead of `command`.
+
+- [#425](https://github.com/PyModel/pythinker-code/pull/425) [`c620eb0`](https://github.com/PyModel/pythinker-code/commit/c620eb05f11f1aa204245c8760906bf2c582b8b0) Thanks [@elkaix](https://github.com/elkaix)! - Read a session's environment binding without creating its main agent, reflect a live main agent's rebind, and list only the environments that session can use.
+
+- [#425](https://github.com/PyModel/pythinker-code/pull/425) [`c620eb0`](https://github.com/PyModel/pythinker-code/commit/c620eb05f11f1aa204245c8760906bf2c582b8b0) Thanks [@elkaix](https://github.com/elkaix)! - Apply the global search setting without restarting the server.
+
+- [#420](https://github.com/PyModel/pythinker-code/pull/420) [`f11ae38`](https://github.com/PyModel/pythinker-code/commit/f11ae38d87144f1ab0b50f470579874a156c376a) Thanks [@elkaix](https://github.com/elkaix)! - Stop building the global full-text search index by default, so session search reports the index as unavailable and past sessions are no longer scanned in the background; set `[database] global_search = true` or `PYTHINKER_CODE_GLOBAL_SEARCH=1` to turn it back on.
+
+- [#420](https://github.com/PyModel/pythinker-code/pull/420) [`f11ae38`](https://github.com/PyModel/pythinker-code/commit/f11ae38d87144f1ab0b50f470579874a156c376a) Thanks [@elkaix](https://github.com/elkaix)! - Offer files from saved workspace directories in @-mentions before the first message of a new session.
+
+- [#420](https://github.com/PyModel/pythinker-code/pull/420) [`f11ae38`](https://github.com/PyModel/pythinker-code/commit/f11ae38d87144f1ab0b50f470579874a156c376a) Thanks [@elkaix](https://github.com/elkaix)! - Load skills from every directory of a multi-directory project, with the primary directory winning on name conflicts.
+
+- [#425](https://github.com/PyModel/pythinker-code/pull/425) [`c620eb0`](https://github.com/PyModel/pythinker-code/commit/c620eb05f11f1aa204245c8760906bf2c582b8b0) Thanks [@elkaix](https://github.com/elkaix)! - Fail remote command input when the remote process has already exited.
+
+- [#425](https://github.com/PyModel/pythinker-code/pull/425) [`c620eb0`](https://github.com/PyModel/pythinker-code/commit/c620eb05f11f1aa204245c8760906bf2c582b8b0) Thanks [@elkaix](https://github.com/elkaix)! - Reconnect a remote session's workspace after its environment reconnects.
+
+- [#420](https://github.com/PyModel/pythinker-code/pull/420) [`f11ae38`](https://github.com/PyModel/pythinker-code/commit/f11ae38d87144f1ab0b50f470579874a156c376a) Thanks [@elkaix](https://github.com/elkaix)! - Rename the session runtime server routes to `/sessions/{id}/environment` and `/sessions/{id}/environments`; the old `/sessions/{id}/runtime` routes are no longer available.
+
+- [#420](https://github.com/PyModel/pythinker-code/pull/420) [`f11ae38`](https://github.com/PyModel/pythinker-code/commit/f11ae38d87144f1ab0b50f470579874a156c376a) Thanks [@elkaix](https://github.com/elkaix)! - Show background task notifications in the live transcript.
+
+- [#420](https://github.com/PyModel/pythinker-code/pull/420) [`f11ae38`](https://github.com/PyModel/pythinker-code/commit/f11ae38d87144f1ab0b50f470579874a156c376a) Thanks [@elkaix](https://github.com/elkaix)! - Make tools that become available mid-turn usable in the same turn.
+
+- [#425](https://github.com/PyModel/pythinker-code/pull/425) [`c620eb0`](https://github.com/PyModel/pythinker-code/commit/c620eb05f11f1aa204245c8760906bf2c582b8b0) Thanks [@elkaix](https://github.com/elkaix)! - Keep thinking and tool activity collapsed by default in the web UI.
+
+- [#420](https://github.com/PyModel/pythinker-code/pull/420) [`f11ae38`](https://github.com/PyModel/pythinker-code/commit/f11ae38d87144f1ab0b50f470579874a156c376a) Thanks [@elkaix](https://github.com/elkaix)! - Set `[workspace] require_trust = false` to skip workspace trust prompts.
+
+- [#420](https://github.com/PyModel/pythinker-code/pull/420) [`f11ae38`](https://github.com/PyModel/pythinker-code/commit/f11ae38d87144f1ab0b50f470579874a156c376a) Thanks [@elkaix](https://github.com/elkaix)! - Search every source folder of a multi-directory workspace, and use a folder listed twice only once.
+
 ## 3.0.2
 
 ### Patch Changes
