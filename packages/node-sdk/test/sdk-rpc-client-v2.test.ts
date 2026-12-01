@@ -1461,7 +1461,7 @@ describe('SDKRpcClientV2 (agent-core-v2 wiring)', () => {
       );
 
       await provider.dispose();
-      expect(await session.getEnvironmentState()).toMatchObject({ environmentId: 'fake-box', status: 'disposed' });
+      expect(await session.getEnvironmentState()).toMatchObject({ environmentId: 'fake-box', type: 'ssh', status: 'disposed' });
     } finally {
       await provider.dispose();
       await harness.close();

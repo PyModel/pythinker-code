@@ -214,6 +214,7 @@ import {
   ITelemetryService,
   IWorkspaceAliases,
   ISessionActivityView,
+  IWorkspaceFsService,
   IWorkspaceInstanceManager,
   IEnvironmentService,
   IEnvironmentDeclarationService,
@@ -769,7 +770,7 @@ export class SDKRpcClientV2 extends SDKRpcClientBase {
         `suggestFiles ${where}${issue?.message ?? 'invalid input'}`,
       );
     }
-    const suggest = async (fs: { suggest(input: typeof parsed.data): Promise<{ items: readonly { path: string; name: string; kind: 'file' | 'directory' | 'symlink'; match_positions: readonly number[] }[]; truncated: boolean }> }) => {
+    const suggest = async (fs: IWorkspaceFsService) => {
       const result = await fs.suggest(parsed.data);
       return {
         items: result.items.map((item) => ({
@@ -2176,11 +2177,17 @@ export class SDKRpcClientV2 extends SDKRpcClientBase {
       .get(IEnvironmentService)
       .snapshot()
       .environments.find((candidate) => candidate.environmentId === binding.environmentId);
-    if (environment === undefined) {
-      return { ...binding, type: binding.environmentId === LOCAL_ENVIRONMENT_ID ? 'local' : 'command', status: 'disposed' };
-    }
     const declarations = await this.engineAccessor.get(IEnvironmentDeclarationService).declarations();
     const entry = declarations?.entries.find((declaration) => declaration.id === binding.environmentId)?.entry;
+    if (environment === undefined) {
+      const type =
+        binding.environmentId === LOCAL_ENVIRONMENT_ID
+          ? 'local'
+          : entry !== undefined && !('command' in entry)
+            ? entry.type
+            : 'command';
+      return { ...binding, type, status: 'disposed' };
+    }
     const info = environmentEntryInfo(environment, entry);
     return { ...binding, type: info.type, status: info.status, connectError: info.connectError };
   }
