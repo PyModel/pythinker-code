@@ -4,7 +4,7 @@ import { LOCAL_ENVIRONMENT_ID, type EnvironmentCapability, type EnvironmentStatu
 import type { EnvironmentGenerationSnapshot } from '#/environment/environmentRegistry';
 
 export const ENVIRONMENT_ID_MAX_LENGTH = 64;
-export const RESERVED_ENVIRONMENT_IDS = ['local', 'default'] as const;
+export const RESERVED_ENVIRONMENT_IDS = [LOCAL_ENVIRONMENT_ID, 'default'] as const;
 
 const sshEnvironmentEntrySchema = z
   .object({

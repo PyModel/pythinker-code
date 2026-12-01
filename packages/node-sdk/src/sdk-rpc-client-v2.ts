@@ -2177,7 +2177,7 @@ export class SDKRpcClientV2 extends SDKRpcClientBase {
       .snapshot()
       .environments.find((candidate) => candidate.environmentId === binding.environmentId);
     if (environment === undefined) {
-      return { ...binding, type: binding.environmentId === 'local' ? 'local' : 'command', status: 'disposed' };
+      return { ...binding, type: binding.environmentId === LOCAL_ENVIRONMENT_ID ? 'local' : 'command', status: 'disposed' };
     }
     const declarations = await this.engineAccessor.get(IEnvironmentDeclarationService).declarations();
     const entry = declarations?.entries.find((declaration) => declaration.id === binding.environmentId)?.entry;
@@ -2193,7 +2193,7 @@ export class SDKRpcClientV2 extends SDKRpcClientBase {
     const binding = this.environmentBindingFor(input.sessionId);
     const declarations = await this.engineAccessor.get(IEnvironmentDeclarationService).declarations();
     const entries = new Map((declarations?.entries ?? []).map((declaration) => [declaration.id, declaration.entry]));
-    const visible = new Set<string>(['local', binding.environmentId, ...entries.keys()]);
+    const visible = new Set<string>([LOCAL_ENVIRONMENT_ID, binding.environmentId, ...entries.keys()]);
     return {
       environments: this.engineAccessor
         .get(IEnvironmentService)

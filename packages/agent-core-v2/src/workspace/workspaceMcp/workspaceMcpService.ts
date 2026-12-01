@@ -1,3 +1,4 @@
+import { LOCAL_ENVIRONMENT_ID } from '#/environment/environment';
 import { ref, type LiveRef } from '#/_base/di/instantiation';
 import { Disposable } from '#/_base/di/lifecycle';
 import { ILogService } from '#/_base/log/log';
@@ -64,7 +65,7 @@ export class WorkspaceMcpService extends Disposable implements IWorkspaceMcpServ
       oauthService: this.oauthService,
       stdioCwd: this.stdioCwd,
       environmentResolver: this.environmentResolver,
-      environmentId: 'local',
+      environmentId: LOCAL_ENVIRONMENT_ID,
       reconnectRetryEnabled: true,
       resolveDefaults: () => this.mcpConfig.tunables(),
       resolveClientName: this.resolveClientName,
@@ -156,7 +157,7 @@ export class WorkspaceMcpService extends Disposable implements IWorkspaceMcpServ
       oauthService: this.oauthService,
       stdioCwd: opts?.stdioCwd ?? this.stdioCwd,
       environmentResolver: this.environmentResolver,
-      environmentId: 'local',
+      environmentId: LOCAL_ENVIRONMENT_ID,
       requireStdioEnvironmentId: true,
       reconnectRetryEnabled: true,
       sessionId: opts?.sessionId,

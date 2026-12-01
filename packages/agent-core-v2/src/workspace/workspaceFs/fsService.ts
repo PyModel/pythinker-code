@@ -1,3 +1,4 @@
+import { LOCAL_ENVIRONMENT_ID } from '#/environment/environment';
 import {
   type FsDiffRequest,
   type FsDiffResponse,
@@ -130,7 +131,7 @@ export class WorkspaceFsService implements IWorkspaceFsService {
     @IEnvironmentService private readonly resolver: EnvironmentResolver,
     @ITelemetryService private readonly telemetry: ITelemetryService,
     @IWorkspaceGitService private readonly git: IWorkspaceGitService,
-    private readonly environmentId = 'local',
+    private readonly environmentId = LOCAL_ENVIRONMENT_ID,
   ) {
     this.workspaceId = workspace.workspaceId;
     this.path = resolver.inspect({ environmentId }).path ?? POSIX_ENVIRONMENT_PATH;

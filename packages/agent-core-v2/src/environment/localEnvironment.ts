@@ -6,7 +6,7 @@ import { IHostEnvironment } from '#/os/interface/hostEnvironment';
 import { IHostFileSystem } from '#/os/interface/hostFileSystem';
 import { IHostProcessService } from '#/os/interface/hostProcess';
 
-import type { Environment, EnvironmentCapability, EnvironmentPath, EnvironmentStatus } from './environment';
+import { LOCAL_ENVIRONMENT_ID, type Environment, type EnvironmentCapability, type EnvironmentPath, type EnvironmentStatus } from './environment';
 
 let nextGeneration = 1;
 
@@ -27,7 +27,7 @@ export class LocalEnvironment implements Environment {
     fs: IHostFileSystem | undefined,
     process: IHostProcessService | undefined,
   ) {
-    this.identity = { environmentId: 'local', generation: `local-${nextGeneration++}` };
+    this.identity = { environmentId: LOCAL_ENVIRONMENT_ID, generation: `local-${nextGeneration++}` };
     const capabilities = new Set<EnvironmentCapability>();
     if (fs !== undefined) capabilities.add('fs');
     if (process !== undefined) capabilities.add('process');
