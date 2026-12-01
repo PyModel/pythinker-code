@@ -414,6 +414,20 @@ export function errorDiagnostics(error: unknown): LlmErrorDiagnostics | undefine
   return undefined;
 }
 
+export function errorRequestId(error: unknown): string | undefined {
+  let current: unknown = error;
+  const seen = new Set<unknown>();
+  while (current !== undefined && current !== null && !seen.has(current)) {
+    const diagnostics = errorDiagnostics(current);
+    const fromDiagnostics = diagnostics?.['requestId'];
+    if (typeof fromDiagnostics === 'string') return fromDiagnostics;
+    if (current instanceof APIStatusError && current.requestId !== null) return current.requestId;
+    seen.add(current);
+    current = current instanceof Error ? current.cause : undefined;
+  }
+  return undefined;
+}
+
 export function withErrorDiagnostics<T extends Error>(
   error: T,
   diagnostics: LlmErrorDiagnostics | undefined,

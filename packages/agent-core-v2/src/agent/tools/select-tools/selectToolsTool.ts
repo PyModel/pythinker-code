@@ -51,6 +51,14 @@ export class SelectToolsTool implements ISelectToolsTool {
           schemas,
         } = this.toolSelect.load(args.names);
 
+        if (schemas.length > 0 && ctx.remind === undefined) {
+          return {
+            output:
+              'Cannot load tools: the execution context has no reminder channel, so the tool definitions were not delivered.',
+            isError: true,
+          };
+        }
+
         for (const tool of schemas) {
           const message: ContextMessage = {
             role: 'system',
