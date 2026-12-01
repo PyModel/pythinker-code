@@ -5,6 +5,7 @@ import { basename, extname, isAbsolute, join } from 'node:path';
 import { Readable } from 'node:stream';
 
 import {
+  environmentTempDir,
   isRemoteEnvironment,
   buildDaemonFileUrl,
   buildImageCompressionCaption,
@@ -173,18 +174,14 @@ export function environmentMediaTargets(
 }
 
 function environmentTempDirTarget(environment: Environment, subdir: string): PromptAttachmentsTarget {
-  const tempDir = (environment.host as Environment['host'] & { tempDir?: string }).tempDir;
-  if (tempDir === undefined || environment.fs === undefined || environment.path === undefined) {
+  const dir = environmentTempDir(environment, subdir);
+  if (dir === undefined || environment.fs === undefined || environment.path === undefined) {
     throw new Error2(
       ErrorCodes.INTERNAL,
       `environment ${environment.identity.environmentId} does not provide a writable tempDir`,
     );
   }
-  return {
-    dir: environment.path.join(tempDir, 'pythinker-code', subdir),
-    fs: environment.fs,
-    path: environment.path,
-  };
+  return { dir, fs: environment.fs, path: environment.path };
 }
 
 interface AttachmentSink {

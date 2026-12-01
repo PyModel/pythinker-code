@@ -57,6 +57,19 @@ export interface EnvironmentTempTarget {
   readonly dir: string;
 }
 
+export function environmentTempDir(
+  environment: Environment,
+  subdir: string,
+  localTempDir?: string,
+): string | undefined {
+  const path = environment.path;
+  const tempDir =
+    environment.host?.tempDir ??
+    (environment.identity.environmentId === LOCAL_ENVIRONMENT_ID ? localTempDir : undefined);
+  if (path === undefined || tempDir === undefined) return undefined;
+  return path.join(tempDir, 'pythinker-code', subdir);
+}
+
 export function environmentTempTarget(
   service: IAgentEnvironmentService,
   subdir: string,
@@ -72,11 +85,9 @@ export function environmentTempTarget(
     const environment = lease.environment;
     const fs = environment.fs;
     const path = environment.path;
-    const tempDir =
-      environment.host?.tempDir ??
-      (environment.identity.environmentId === LOCAL_ENVIRONMENT_ID ? localTempDir : undefined);
-    if (fs === undefined || path === undefined || tempDir === undefined) return undefined;
-    return { fs, path, dir: path.join(tempDir, 'pythinker-code', subdir) };
+    const dir = environmentTempDir(environment, subdir, localTempDir);
+    if (fs === undefined || path === undefined || dir === undefined) return undefined;
+    return { fs, path, dir };
   } finally {
     lease.dispose();
   }
