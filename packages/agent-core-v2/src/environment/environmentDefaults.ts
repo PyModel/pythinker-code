@@ -1,4 +1,5 @@
 import * as posixPath from 'node:path/posix';
+import type * as win32Path from 'node:path/win32';
 
 import type { HostEnvironmentInfo } from '#/os/interface/hostEnvironment';
 
@@ -22,20 +23,31 @@ export const DEFAULT_ENVIRONMENT_HOST: HostEnvironmentInfo = {
   homeDir: '/',
 };
 
-export const POSIX_ENVIRONMENT_PATH: EnvironmentPath = {
-  separator: '/',
-  delimiter: ':',
-  isAbsolute: (path) => posixPath.isAbsolute(path),
-  join: (...paths) => posixPath.join(...paths),
-  relative: (from, to) => posixPath.relative(from, to),
-  resolve: (...paths) => posixPath.resolve(...paths),
-  basename: (path) => posixPath.basename(path),
-  dirname: (path) => posixPath.dirname(path),
-};
+type PathModule = typeof posixPath & typeof win32Path;
 
-export const POSIX_ENVIRONMENT_WORKSPACE: EnvironmentWorkspaceMapper = {
-  mapRoots: (roots) => ({
-    workDir: posixPath.resolve(roots.workDir),
-    additionalDirs: roots.additionalDirs?.map((root) => posixPath.resolve(root)),
-  }),
-};
+export function createEnvironmentPath(path: PathModule): EnvironmentPath {
+  return {
+    separator: path.sep as '/' | '\\',
+    delimiter: path.delimiter as ':' | ';',
+    isAbsolute: (value) => path.isAbsolute(value),
+    join: (...paths) => path.join(...paths),
+    relative: (from, to) => path.relative(from, to),
+    resolve: (...paths) => path.resolve(...paths),
+    basename: (value) => path.basename(value),
+    dirname: (value) => path.dirname(value),
+  };
+}
+
+export function createWorkspaceMapper(path: PathModule): EnvironmentWorkspaceMapper {
+  return {
+    mapRoots: (roots) => ({
+      workDir: path.resolve(roots.workDir),
+      additionalDirs: roots.additionalDirs?.map((root) => path.resolve(root)),
+    }),
+  };
+}
+
+export const POSIX_ENVIRONMENT_PATH: EnvironmentPath = createEnvironmentPath(posixPath);
+
+export const POSIX_ENVIRONMENT_WORKSPACE: EnvironmentWorkspaceMapper =
+  createWorkspaceMapper(posixPath);

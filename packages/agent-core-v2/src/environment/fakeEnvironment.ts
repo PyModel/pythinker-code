@@ -4,6 +4,7 @@ import * as win32Path from 'node:path/win32';
 import { Emitter } from '#/_base/event';
 
 import type { Environment, EnvironmentCapability, EnvironmentPath, EnvironmentStatus } from './environment';
+import { createEnvironmentPath, createWorkspaceMapper } from './environmentDefaults';
 
 export class FakeEnvironment implements Environment {
   readonly capabilities: ReadonlySet<EnvironmentCapability>;
@@ -42,21 +43,10 @@ export class FakeEnvironment implements Environment {
       homeDir: options.pathClass === 'win32' ? 'C:\\Users\\fake' : '/home/fake',
       ...options.host,
     };
-    this.path = {
-      separator: path.sep as '/' | '\\',
-      delimiter: path.delimiter as ':' | ';',
-      isAbsolute: (p) => path.isAbsolute(p),
-      join: (...paths) => path.join(...paths),
-      relative: (from, to) => path.relative(from, to),
-      resolve: (...paths) => path.resolve(...paths),
-      basename: (p) => path.basename(p),
-      dirname: (p) => path.dirname(p),
-    };
+    this.path = createEnvironmentPath(path);
+    const workspace = createWorkspaceMapper(path);
     this.workspace = {
-      mapRoots: options.mapWorkspaceRoots ?? ((roots) => ({
-        workDir: path.resolve(roots.workDir),
-        additionalDirs: roots.additionalDirs?.map((root) => path.resolve(root)),
-      })),
+      mapRoots: options.mapWorkspaceRoots ?? ((roots) => workspace.mapRoots(roots)),
     };
   }
 
