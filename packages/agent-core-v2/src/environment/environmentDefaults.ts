@@ -3,8 +3,7 @@ import type * as win32Path from 'node:path/win32';
 
 import type { HostEnvironmentInfo } from '#/os/interface/hostEnvironment';
 
-import type { EnvironmentPath, EnvironmentWorkspaceMapper } from './environment';
-import { EnvironmentError } from './environmentRegistry';
+import { EnvironmentError, type EnvironmentPath, type EnvironmentWorkspaceMapper } from './environment';
 
 export function normalizeRemoteCwd(cwd: string): string {
   if (!posixPath.isAbsolute(cwd) || cwd.includes('\0')) {

@@ -8,6 +8,24 @@ export type EnvironmentCapability = 'fs' | 'process';
 
 export const LOCAL_ENVIRONMENT_ID = 'local';
 
+export type EnvironmentErrorCode =
+  | 'environment.not_found'
+  | 'environment.unavailable'
+  | 'environment.capability_unavailable'
+  | 'environment.conflict'
+  | 'environment.invalid_cwd';
+
+export class EnvironmentError extends Error {
+  constructor(
+    readonly code: EnvironmentErrorCode,
+    message: string,
+    options?: { readonly cause?: unknown },
+  ) {
+    super(message, options);
+    this.name = 'EnvironmentError';
+  }
+}
+
 export function isRemoteEnvironment(environmentId: string | undefined): boolean {
   return environmentId !== undefined && environmentId !== LOCAL_ENVIRONMENT_ID;
 }
