@@ -1,15 +1,15 @@
 import {
   Error2,
   ErrorCodes,
-  IAgentEnvironmentBindingService,
   IEnvironmentDeclarationService,
   ISessionContext,
+  ISessionWorkdir,
   IEnvironmentService,
+  LOCAL_ENVIRONMENT_ID,
   environmentEntryInfo,
   resumeSessionById,
   EnvironmentError,
   isError2,
-  type IAgentScopeHandle,
   type RemoteEnvironmentEntry,
   type EnvironmentBinding,
   type EnvironmentGenerationSnapshot,
@@ -28,7 +28,6 @@ import {
   type SessionEnvironmentEntry,
   type SessionEnvironmentsResponse,
 } from '../protocol/rest-environment';
-import { ensureMainAgent } from '../transport/mainAgent';
 
 interface EnvironmentRouteHost {
   get(
@@ -54,8 +53,15 @@ export function registerEnvironmentRoutes(app: EnvironmentRouteHost, core: Scope
     },
     async (req, reply) => {
       try {
-        const agent = await resolveEnvironmentAgent(core, req.params.session_id);
-        reply.send(okEnvelope(toResponse(agent.accessor.get(IAgentEnvironmentBindingService).current, agent.accessor.get(ISessionContext).workspaceId), req.id));
+        const session = await resolveSession(core, req.params.session_id);
+        const workdir = session.accessor.get(ISessionWorkdir);
+        const context = session.accessor.get(ISessionContext);
+        reply.send(
+          okEnvelope(
+            toResponse({ environmentId: workdir.environmentId, cwd: workdir.cwd }, context.workspaceId),
+            req.id,
+          ),
+        );
       } catch (error) {
         sendEnvironmentRouteError(reply, req.id, error);
       }
@@ -78,15 +84,16 @@ export function registerEnvironmentRoutes(app: EnvironmentRouteHost, core: Scope
     },
     async (req, reply) => {
       try {
-        const session = await resumeSessionById(core.accessor, req.params.session_id);
-        if (session === undefined) {
-          throw new Error2(ErrorCodes.SESSION_NOT_FOUND, `session ${req.params.session_id} does not exist`);
-        }
+        const session = await resolveSession(core, req.params.session_id);
+        const binding = session.accessor.get(ISessionWorkdir);
         const declarations = await resolveDeclarations(core);
+        const visible = new Set<string>([LOCAL_ENVIRONMENT_ID, binding.environmentId, ...declarations.keys()]);
         const payload: SessionEnvironmentsResponse = {
-          environments: core.accessor.get(IEnvironmentService).snapshot().environments.map((environment) =>
-            toEntry(environment, declarations.get(environment.environmentId)),
-          ),
+          environments: core.accessor
+            .get(IEnvironmentService)
+            .snapshot()
+            .environments.filter((environment) => visible.has(environment.environmentId))
+            .map((environment) => toEntry(environment, declarations.get(environment.environmentId))),
         };
         reply.send(okEnvelope(payload, req.id));
       } catch (error) {
@@ -97,12 +104,12 @@ export function registerEnvironmentRoutes(app: EnvironmentRouteHost, core: Scope
   app.get(listRoute.path, listRoute.options, listRoute.handler as Parameters<EnvironmentRouteHost['get']>[2]);
 }
 
-async function resolveEnvironmentAgent(core: Scope, sessionId: string): Promise<IAgentScopeHandle> {
+async function resolveSession(core: Scope, sessionId: string) {
   const session = await resumeSessionById(core.accessor, sessionId);
   if (session === undefined) {
     throw new Error2(ErrorCodes.SESSION_NOT_FOUND, `session ${sessionId} does not exist`);
   }
-  return ensureMainAgent(session);
+  return session;
 }
 
 async function resolveDeclarations(core: Scope): Promise<ReadonlyMap<string, RemoteEnvironmentEntry>> {

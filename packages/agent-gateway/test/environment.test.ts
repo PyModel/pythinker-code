@@ -3,7 +3,8 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { IWorkspaceInstanceManager } from '@pymodel/agent-core-v2';
+import { IAgentLifecycleService, IEnvironmentService, ISessionManager } from '@pymodel/agent-core-v2';
+import { FakeEnvironment } from '@pymodel/agent-core-v2/environment/fakeEnvironment';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { type RunningServer, startServer } from '../src/start';
@@ -120,6 +121,30 @@ describe('server-v2 /api/v1 environment routes', () => {
       expect(binding.body.code).toBe(0);
       expect(binding.body.data.environment_id).toBe('local');
       expect(binding.body.data.cwd).toBeUndefined();
+    });
+
+    it('reads the binding without creating the main agent', async () => {
+      const id = await createSession();
+
+      const binding = await call<EnvironmentBindingWire>('GET', `/api/v1/sessions/${id}/environment`);
+      expect(binding.body.code).toBe(0);
+
+      const session = (server as RunningServer).core.accessor.get(ISessionManager).get(id);
+      expect(session).toBeDefined();
+      expect(session?.accessor.get(IAgentLifecycleService).list()).toHaveLength(0);
+    });
+
+    it('lists only the local, declared, and bound environments', async () => {
+      const id = await createSession();
+      const environments = (server as RunningServer).core.accessor.get(IEnvironmentService);
+      environments.register(new FakeEnvironment({ environmentId: 'acp:other-session', generation: 'test-generation' }));
+
+      const listed = await call<EnvironmentsWire>('GET', `/api/v1/sessions/${id}/environments`);
+      expect(listed.body.code).toBe(0);
+      const ids = listed.body.data.environments.map((entry) => entry.environment_id);
+      expect(ids).toContain('local');
+      expect(ids).toContain('loop');
+      expect(ids).not.toContain('acp:other-session');
     });
 
     it('creates a session bound to a declared environment via POST /sessions', async () => {

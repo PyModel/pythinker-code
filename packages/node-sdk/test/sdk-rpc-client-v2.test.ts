@@ -203,6 +203,23 @@ describe('SDKRpcClientV2 (agent-core-v2 wiring)', () => {
     }
   });
 
+  it('lists only the environments this session can use', async () => {
+    const homeDir = await mkdtemp(join(tmpdir(), 'pythinker-sdk-env-list-'));
+    const workDir = await mkdtemp(join(tmpdir(), 'pythinker-sdk-env-list-work-'));
+    tempDirs.push(homeDir, workDir);
+    const client = new SDKRpcClientV2({ homeDir, identity: TEST_IDENTITY });
+    try {
+      const created = await client.engineAccessor.get(ISessionManager).create({ workDir });
+      client.engineAccessor
+        .get(IEnvironmentService)
+        .register(new FakeEnvironment({ environmentId: 'acp:other-session', generation: 'test-generation' }));
+      const listed = await client.listEnvironments({ sessionId: created.id });
+      expect(listed.environments.map((environment) => environment.environmentId)).toEqual(['local']);
+    } finally {
+      await client.close();
+    }
+  });
+
   it('keeps an explicit local cwd on the session the next session inherits', async () => {
     const { harness } = await makeHarness();
     const workDir = await mkdtemp(join(tmpdir(), 'pythinker-sdk-local-cwd-work-'));

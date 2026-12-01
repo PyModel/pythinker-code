@@ -417,7 +417,7 @@ export class Session {
   }
 
   /**
-   * The main agent's environment binding together with that environment's type
+   * The session's environment binding together with that environment's type
    * and connection status. An environment that is no longer registered reports
    * `disposed`.
    */
