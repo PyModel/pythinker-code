@@ -7,7 +7,7 @@ import { IAgentScopeContext } from '#/agent/scopeContext/scopeContext';
 import { isTaskOutputFilePath } from '#/agent/task/persist';
 import { IHostFileSystem } from '#/os/interface/hostFileSystem';
 import { isHostFsNotDirectory, isHostFsNotFound } from '#/os/interface/hostFsErrors';
-import { acquireOrWhenReady, IAgentEnvironmentService, pinnedGeneration } from '#/agent/environmentBinding/agentEnvironment';
+import { acquireOrWhenReady, IAgentEnvironmentService, environmentGenerationChanged, pinnedGeneration } from '#/agent/environmentBinding/agentEnvironment';
 import { ISessionMediaStore } from '#/agent/media/sessionMediaStore';
 import { IAgentProfileService } from '#/agent/profile/profile';
 import { IAgentPlanService, type PlanFileTarget } from '#/features/plan/plan';
@@ -289,7 +289,7 @@ export class ReadTool implements IReadTool {
         execute: async () => {
           const lease = await acquireOrWhenReady(this.environment, ['fs']);
           try {
-            if (expectedGeneration !== undefined && lease.environment.identity.generation !== expectedGeneration) {
+            if (environmentGenerationChanged(lease.environment, expectedGeneration)) {
               return { isError: true, output: 'Environment changed before execution. Retry the tool call.' };
             }
             const eventLog = this.resultTruncation.isWireJournalPath(path);

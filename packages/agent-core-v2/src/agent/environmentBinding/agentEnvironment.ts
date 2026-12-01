@@ -51,6 +51,13 @@ export function pinnedGeneration(environment: Environment): string | undefined {
   return environmentIsReady(environment) ? environment.identity.generation : undefined;
 }
 
+export function environmentGenerationChanged(
+  environment: Environment,
+  expected: string | undefined,
+): boolean {
+  return expected !== undefined && environment.identity.generation !== expected;
+}
+
 export interface EnvironmentTempTarget {
   readonly fs: IHostFileSystem;
   readonly path: EnvironmentPath;
