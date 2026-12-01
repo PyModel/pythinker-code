@@ -259,24 +259,30 @@ export class GlobalSearchService implements IGlobalSearchService {
 
   private ensureBackend(): Promise<SearchBackend> {
     if (this.backend !== null) return Promise.resolve(this.backend);
-    this.backendPromise ??= this.config.ready.then(() => {
-      if (!databaseGlobalSearchEnabled(this.config)) {
-        throw new GlobalSearchError('index_unavailable', GLOBAL_SEARCH_DISABLED_DETAIL);
-      }
-      if (this.backend === null) {
-        const tuning = databaseSearchSyncTuning(this.config);
-        if (tuning.debounceMs !== undefined) this.syncDebounceMs = tuning.debounceMs;
-        this.backend = databaseSearchEnabled(this.config)
-          ? new SearchWorkerHost({ dir: this.indexDir, log: this.log, syncSessionCap: tuning.sessionCap })
-          : new InlineSearchBackend({
-              indexDir: this.indexDir,
-              log: this.log,
-              syncSessionCap: tuning.sessionCap,
-            });
-        if (this.disposed) this.backend.beginClose();
-      }
-      return this.backend;
-    });
+    if (this.backendPromise === null) {
+      const pending = this.config.ready.then(() => {
+        if (!databaseGlobalSearchEnabled(this.config)) {
+          throw new GlobalSearchError('index_unavailable', GLOBAL_SEARCH_DISABLED_DETAIL);
+        }
+        if (this.backend === null) {
+          const tuning = databaseSearchSyncTuning(this.config);
+          if (tuning.debounceMs !== undefined) this.syncDebounceMs = tuning.debounceMs;
+          this.backend = databaseSearchEnabled(this.config)
+            ? new SearchWorkerHost({ dir: this.indexDir, log: this.log, syncSessionCap: tuning.sessionCap })
+            : new InlineSearchBackend({
+                indexDir: this.indexDir,
+                log: this.log,
+                syncSessionCap: tuning.sessionCap,
+              });
+          if (this.disposed) this.backend.beginClose();
+        }
+        return this.backend;
+      });
+      this.backendPromise = pending;
+      void pending.catch(() => {
+        if (this.backendPromise === pending) this.backendPromise = null;
+      });
+    }
     return this.backendPromise;
   }
 
@@ -419,13 +425,13 @@ export class GlobalSearchService implements IGlobalSearchService {
 
   async search(input: GlobalSearchQuery): Promise<GlobalSearchPage> {
     const q = normalizeQuery(input, this.maxQueryTerms);
-    if (!(await this.enabled())) {
-      throw new GlobalSearchError('index_unavailable', GLOBAL_SEARCH_DISABLED_DETAIL);
-    }
     const sessionId = q.container?.sessionId;
     const liveStore = sessionId !== undefined ? this.liveSource?.forSessionLive(sessionId) : undefined;
     if (liveStore !== undefined && sessionId !== undefined) {
       return this.searchLive(q, sessionId, liveStore, input.pageToken);
+    }
+    if (!(await this.enabled())) {
+      throw new GlobalSearchError('index_unavailable', GLOBAL_SEARCH_DISABLED_DETAIL);
     }
     return this.searchIndex(q, input.pageToken);
   }
