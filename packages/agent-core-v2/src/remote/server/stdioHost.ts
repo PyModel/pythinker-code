@@ -69,6 +69,7 @@ class OutboundWriter {
     private readonly watermarkBytes: number,
     private readonly onFuseBreach: () => void,
     private readonly onWatermarkChange: (paused: boolean) => void,
+    private readonly onWriteError: (error: unknown) => void,
   ) {}
 
   enqueue(frame: Uint8Array, lane: Lane): void {
@@ -112,7 +113,8 @@ class OutboundWriter {
         }
         if (this.destroyed) return;
       }
-    } catch {
+    } catch (error) {
+      this.onWriteError(error);
       this.destroy();
     } finally {
       this.pumping = false;
@@ -154,6 +156,12 @@ export class StdioHost {
       },
       (paused) => {
         this.processManager.setOutputPaused(paused);
+      },
+      (error) => {
+        this.options.log(
+          `stdout write error: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        void this.shutdown('stdout write error');
       },
     );
     const fs = this.fsHandler;
