@@ -11,6 +11,10 @@ const repositoryRoot = resolve(import.meta.dirname, '../..');
 const artifactRoot = resolve(repositoryRoot, process.argv[2] ?? '.tmp/security-artifacts');
 const webRoot = resolve(repositoryRoot, 'apps/pythinker-code/dist-web');
 const textExtensions = new Set(['.cjs', '.css', '.html', '.js', '.json', '.map', '.mjs', '.txt', '.yaml', '.yml']);
+const scriptExtensions = new Set(['.cjs', '.js', '.mjs']);
+const minimumDomPurifyVersion = '3.4.17';
+const domPurifyLicense = /@license DOMPurify (\d+\.\d+\.\d+)(?=\s|\*\/|$)/g;
+const domPurifyInitializer = /(?:^|[^\w$.])([A-Za-z_$][\w$]*)\.version\s*=\s*(["'\u0060])(\d+\.\d+\.\d+)\2\s*[,;]\s*\1\.removed\s*=\s*\[\s*\]/g;
 const vulnerableCode = [
   /@license DOMPurify 3\.2\.7\b/,
   /@license DOMPurify 3\.4\.7\b/,
@@ -19,7 +23,6 @@ const vulnerableCode = [
   /@license DOMPurify 3\.4\.16\b/,
   /\.version\s*=\s*["'`]3\.4\.16["'`]/,
 ];
-const safeCode = [/@license DOMPurify 3\.4\.17\b/, /\.version\s*=\s*["'`]3\.4\.17["'`]/];
 
 function compareVersions(left, right) {
   const parse = (value) => value.split('-')[0].split('.').map((part) => Number.parseInt(part, 10) || 0);
@@ -49,23 +52,36 @@ async function findFiles(root, suffix) {
   return (await walkFiles(root)).filter((file) => file.endsWith(suffix));
 }
 
-async function assertTextArtifactsSafe(label, root, requireSafeDomPurify = false) {
-  let safeDomPurify = 0;
+export async function assertTextArtifactsSafe(label, root, domPurifyVersions, requireDomPurify = false) {
+  let hasExpectedDomPurify = false;
   for (const file of await walkFiles(root)) {
-    if (!textExtensions.has(extname(file))) continue;
+    const extension = extname(file);
+    if (!textExtensions.has(extension)) continue;
     if ((await stat(file)).size > 64 * 1024 * 1024) continue;
     const content = await readFile(file, 'utf8');
-    const vulnerable = vulnerableCode.find((pattern) => pattern.test(content));
-    if (vulnerable) {
+    const versions = [
+      ...Array.from(content.matchAll(domPurifyLicense), (match) => match[1]),
+      ...Array.from(content.matchAll(domPurifyInitializer), (match) => match[3]),
+    ];
+    if (
+      vulnerableCode.some((pattern) => pattern.test(content)) ||
+      versions.some((version) => compareVersions(version, minimumDomPurifyVersion) < 0)
+    ) {
       throw new Error(`${label} contains vulnerable DOMPurify code in ${relative(repositoryRoot, file)}.`);
     }
-    if (safeCode.some((pattern) => pattern.test(content))) safeDomPurify += 1;
+    if (scriptExtensions.has(extension) && versions.length > 0) {
+      const unexpectedVersion = versions.find((version) => !domPurifyVersions.includes(version));
+      if (unexpectedVersion !== undefined) {
+        throw new Error(`${label} contains DOMPurify ${unexpectedVersion} outside the lockfile in ${relative(repositoryRoot, file)}.`);
+      }
+      hasExpectedDomPurify = true;
+    }
   }
-  if (requireSafeDomPurify && safeDomPurify === 0) {
-    throw new Error(`${label} does not contain the required DOMPurify 3.4.17 implementation.`);
+  if (requireDomPurify && !hasExpectedDomPurify) {
+    throw new Error(`${label} does not contain a locked DOMPurify version (${domPurifyVersions.join(', ')}).`);
   }
   process.stdout.write(
-    `${label}: vulnerable code absent${requireSafeDomPurify ? '; DOMPurify 3.4.17 present' : ''}.\n`,
+    `${label}: vulnerable code absent${hasExpectedDomPurify ? '; a locked DOMPurify version is present' : ''}.\n`,
   );
 }
 
@@ -107,18 +123,24 @@ function assertVersions(lockfile, packageName, validate, expected) {
     throw new Error(`${packageName} has disallowed versions: ${invalid.join(', ')}; expected ${expected}.`);
   }
   process.stdout.write(`${packageName}: ${versions.join(', ')}\n`);
+  return versions;
 }
 
 async function assertDependencyProof() {
   const lockfile = await readFile(resolve(repositoryRoot, 'pnpm-lock.yaml'), 'utf8');
   const floor = (minimum) => (version) => compareVersions(version, minimum) >= 0;
   const major = (version) => Number.parseInt(version.split('.')[0], 10);
+  const domPurifyVersions = assertVersions(
+    lockfile,
+    'dompurify',
+    floor(minimumDomPurifyVersion),
+    `>=${minimumDomPurifyVersion}`,
+  );
   const checks = [
     ['tar', floor('7.5.22'), '>=7.5.22'],
     ['ws', floor('8.21.3'), '>=8.21.3'],
     ['protobufjs', floor('7.6.5'), '>=7.6.5'],
     ['@protobufjs/utf8', floor('1.1.2'), '>=1.1.2'],
-    ['dompurify', floor('3.4.17'), '>=3.4.17'],
     ['mermaid', floor('11.17.0'), '>=11.17.0'],
     ['react-router', floor('7.18.2'), '>=7.18.2'],
     ['find-my-way', floor('9.9.0'), '>=9.9.0'],
@@ -167,8 +189,8 @@ async function assertDependencyProof() {
   const domPurifyPackage = JSON.parse(
     await readFile(resolve(dirname(domPurifyEntry), '../package.json'), 'utf8'),
   );
-  if (compareVersions(domPurifyPackage.version, '3.4.17') < 0) {
-    throw new Error(`Monaco resolves DOMPurify ${domPurifyPackage.version}, expected >=3.4.17.`);
+  if (!domPurifyVersions.includes(domPurifyPackage.version)) {
+    throw new Error(`Monaco resolves DOMPurify ${domPurifyPackage.version}, expected a locked version.`);
   }
   for (const distribution of ['dev', 'min']) {
     try {
@@ -179,33 +201,34 @@ async function assertDependencyProof() {
       throw error;
     }
   }
-  await assertTextArtifactsSafe('Resolved Monaco package', monacoRoot);
+  await assertTextArtifactsSafe('Resolved Monaco package', monacoRoot, domPurifyVersions);
   process.stdout.write(
     'Monaco: metadata and ESM source are patched; unused vulnerable distributions are absent.\n',
   );
+  return domPurifyVersions;
 }
 
-async function inspectCliArchive(archive, temporaryRoot) {
+async function inspectCliArchive(archive, temporaryRoot, domPurifyVersions) {
   const destination = join(temporaryRoot, 'cli');
   await mkdir(destination, { recursive: true });
   execFileSync('tar', ['-xzf', archive, '-C', destination]);
   const packageRoot = join(destination, 'package');
   await stat(join(packageRoot, 'dist', 'main.mjs'));
   await assertWebCopy('Packed CLI', join(packageRoot, 'dist-web'));
-  await assertTextArtifactsSafe('Packed CLI', packageRoot, true);
+  await assertTextArtifactsSafe('Packed CLI', packageRoot, domPurifyVersions, true);
 }
 
-async function inspectVsix(archives, temporaryRoot) {
+async function inspectVsix(archives, temporaryRoot, domPurifyVersions) {
   for (const [index, archive] of archives.entries()) {
     const destination = join(temporaryRoot, `vsix-${index}`);
     await mkdir(destination, { recursive: true });
     execFileSync('unzip', ['-q', archive, '-d', destination]);
     await stat(join(destination, 'extension', 'dist', 'webview.js'));
-    await assertTextArtifactsSafe(`VSIX ${index + 1}`, join(destination, 'extension'));
+    await assertTextArtifactsSafe(`VSIX ${index + 1}`, join(destination, 'extension'), domPurifyVersions);
   }
 }
 
-async function inspectDesktop() {
+async function inspectDesktop(domPurifyVersions) {
   const desktopDist = resolve(repositoryRoot, 'apps/desktop/dist');
   const suffix = ['node_modules', '@pymodel', 'pythinker-code', 'dist', 'main.mjs'].join(sep);
   const packageRoots = (await findFiles(desktopDist, suffix)).map((file) => dirname(dirname(file)));
@@ -215,12 +238,12 @@ async function inspectDesktop() {
   for (const [index, packageRoot] of packageRoots.entries()) {
     await stat(join(packageRoot, 'dist', 'main.mjs'));
     await assertWebCopy(`Desktop package ${index + 1}`, join(packageRoot, 'dist-web'));
-    await assertTextArtifactsSafe(`Desktop package ${index + 1}`, packageRoot, true);
+    await assertTextArtifactsSafe(`Desktop package ${index + 1}`, packageRoot, domPurifyVersions, true);
   }
 }
 
 async function main() {
-  await assertDependencyProof();
+  const domPurifyVersions = await assertDependencyProof();
   const cliArchives = await findFiles(join(artifactRoot, 'cli'), '.tgz');
   const vsixArchives = await findFiles(join(artifactRoot, 'vsix'), '.vsix');
   if (cliArchives.length !== 1) throw new Error(`Expected one packed CLI, found ${cliArchives.length}.`);
@@ -228,16 +251,17 @@ async function main() {
 
   const temporaryRoot = await mkdtemp(join(tmpdir(), 'pythinker-security-artifacts-'));
   try {
-    await assertTextArtifactsSafe('CLI dist', resolve(repositoryRoot, 'apps/pythinker-code/dist'));
-    await assertTextArtifactsSafe('Committed dist-web', webRoot, true);
+    await assertTextArtifactsSafe('CLI dist', resolve(repositoryRoot, 'apps/pythinker-code/dist'), domPurifyVersions);
+    await assertTextArtifactsSafe('Committed dist-web', webRoot, domPurifyVersions, true);
     await assertTextArtifactsSafe(
       'Built docs',
       resolve(repositoryRoot, 'docs/.vitepress/dist'),
+      domPurifyVersions,
       true,
     );
-    await inspectCliArchive(cliArchives[0], temporaryRoot);
-    await inspectVsix(vsixArchives, temporaryRoot);
-    await inspectDesktop();
+    await inspectCliArchive(cliArchives[0], temporaryRoot, domPurifyVersions);
+    await inspectVsix(vsixArchives, temporaryRoot, domPurifyVersions);
+    await inspectDesktop(domPurifyVersions);
     execFileSync(
       process.execPath,
       [resolve(repositoryRoot, 'scripts/security/check-built-browser.mjs'), webRoot],
@@ -249,11 +273,13 @@ async function main() {
   process.stdout.write('All shipped artifact security checks passed.\n');
 }
 
-try {
-  await main();
-} catch (error) {
-  process.stderr.write(
-    `Artifact security failed: ${error instanceof Error ? error.message : String(error)}\n`,
-  );
-  process.exitCode = 1;
+if (import.meta.main) {
+  try {
+    await main();
+  } catch (error) {
+    process.stderr.write(
+      `Artifact security failed: ${error instanceof Error ? error.message : String(error)}\n`,
+    );
+    process.exitCode = 1;
+  }
 }
