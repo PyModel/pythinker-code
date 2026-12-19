@@ -614,6 +614,52 @@ describe("Pythinker runtime (owns shared SDK sessions for Webviews)", () => {
     await expect(opened.session.getStatus()).resolves.toMatchObject({ permission: "auto" });
   });
 
+  it("applies a pending permission command only to the next session for that view", async () => {
+    const { runtime } = createRuntime();
+    const target = runtime.pendingPermissionTarget("view-1", "manual");
+    expect(await target.togglePermissionMode("auto")).toBe("auto");
+
+    const other = await runtime.openSession(openOptions({ webviewId: "view-2" }));
+    await expect(other.session.getStatus()).resolves.toMatchObject({ permission: "manual" });
+
+    const opened = await runtime.openSession(openOptions({ webviewId: "view-1" }));
+    await expect(opened.session.getStatus()).resolves.toMatchObject({ permission: "auto" });
+    await runtime.detachView("view-1");
+    expect(target.permissionMode).toBe("manual");
+  });
+
+  it("keeps a pending command when opening a session fails and clears it when the view detaches", async () => {
+    const { runtime, sdk } = createRuntime();
+    sdk.addSession("saved-1", "/different-workspace");
+    const target = runtime.pendingPermissionTarget("view-1", "manual");
+    await target.setPermissionMode("auto");
+
+    await expect(
+      runtime.openSession(openOptions({ webviewId: "view-1", sessionId: "saved-1" })),
+    ).rejects.toThrow("different working directory");
+    expect(target.permissionMode).toBe("auto");
+
+    await runtime.detachView("view-1");
+    expect(target.permissionMode).toBe("manual");
+  });
+
+  it("uses the pending mode when the view resumes a session", async () => {
+    const { runtime, sdk } = createRuntime();
+    const saved = sdk.addSession(
+      "saved-1",
+      "/workspace",
+      { permission: "yolo" },
+      { vscode_legacy_approval: { yolo: true, afk: false } },
+    );
+    const target = runtime.pendingPermissionTarget("view-1", "yolo");
+    await target.setPermissionMode("manual");
+
+    const resumed = await runtime.attachResumedSession("view-1", saved.session, true);
+
+    await expect(resumed.session.getStatus()).resolves.toMatchObject({ permission: "manual" });
+    expect(resumed.legacyApprovalFlags).toEqual({ yolo: false, afk: false });
+  });
+
   it("keeps a shared session open when one of its Webviews detaches", async () => {
     const { runtime, sdk } = createRuntime();
     const opened = await runtime.openSession(openOptions({ webviewId: "view-1" }));

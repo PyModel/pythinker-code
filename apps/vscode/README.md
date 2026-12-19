@@ -46,11 +46,8 @@ The seeded profile lives in its own tree (`.tmp/seeded/vscode-extension-dev`)
 with its own user-data and extensions directories, so the isolated profile never
 inherits the seeded run's configuration or stored credentials.
 
-Note: the engine watches `config.toml` and reloads itself on change, but the
-extension has no config-change subscription. The model picker and Models section
-render Zustand state — no RPC — so they update only on webview reinitialization
-or extension-owned provider changes that emit `ProvidersChanged`. The raw
-Config File tab rereads the TOML display when opened.
+The model picker refreshes when you add or remove a provider in Model Providers.
+Reload the webview after changing the shared `config.toml` in an editor.
 
 ## Docs
 

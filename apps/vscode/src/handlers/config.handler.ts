@@ -9,7 +9,7 @@ import {
 
 import { Methods } from "../../shared/bridge";
 import type {
-  PythinkerConfig as WebviewPythinkerConfig,
+  ModelsConfig,
   ModelConfig,
   SlashCommandInfo,
 } from "../../shared/legacy-sdk";
@@ -84,7 +84,7 @@ const openSettings: Handler<void, { ok: boolean }> = async () => {
   return { ok: true };
 };
 
-const getModels: Handler<void, WebviewPythinkerConfig> = async (_, ctx) => {
+const getModels: Handler<void, ModelsConfig> = async (_, ctx) => {
   const config = await ctx.harness.getConfig({ reload: true });
   return toWebviewConfig(config);
 };
@@ -130,7 +130,7 @@ export const configHandlers = {
   [Methods.ReloadWebview]: reloadWebview,
 } as Record<string, Handler<any, any>>;
 
-export function toWebviewConfig(config: SdkPythinkerConfig): WebviewPythinkerConfig {
+export function toWebviewConfig(config: SdkPythinkerConfig): ModelsConfig {
   const models: ModelConfig[] = Object.entries(config.models ?? {})
     // Resolve with the provider type the way saveConfig does: without it the
     // Anthropic fallback profile never matches, and the webview's effort
@@ -154,6 +154,7 @@ function toWebviewModel(id: string, model: ModelAlias, providerType?: ProviderTy
     name: effective.displayName ?? effective.model ?? id,
     provider: effective.provider,
     capabilities: [...(effective.capabilities ?? [])],
+    contextWindow: effective.maxContextSize,
     adaptive_thinking: effective.adaptiveThinking,
     support_efforts:
       effective.supportEfforts === undefined ? undefined : [...effective.supportEfforts],

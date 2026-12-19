@@ -23,6 +23,10 @@ const host = vi.hoisted(() => {
   };
   const harness = {
     homeDir: "/tmp/pythinker-code-test-home",
+    auth: {
+      getCachedAccessToken: vi.fn(),
+      logout: vi.fn(async () => ({ ok: true, providerName: "example" })),
+    },
     close: vi.fn(async () => undefined),
     getConfig: vi.fn(),
     setConfig: vi.fn(async () => undefined),
@@ -57,6 +61,7 @@ const host = vi.hoisted(() => {
     watcher,
     harness,
     createPythinkerHarness: vi.fn(() => harness),
+    executeCommand: vi.fn(),
     showWarningMessage,
     workspaceFolders: [] as Array<{ uri: Uri }>,
   };
@@ -72,6 +77,7 @@ vi.mock("vscode", () => ({
     createFileSystemWatcher: () => host.watcher,
     textDocuments: [],
   },
+  commands: { executeCommand: host.executeCommand },
   window: { showWarningMessage: host.showWarningMessage },
 }));
 
@@ -97,6 +103,7 @@ beforeEach(async () => {
   host.harness.resumeSession.mockReset();
   host.harness.getConfig.mockReset();
   host.harness.getConfig.mockResolvedValue({ models: {} });
+  host.harness.auth.getCachedAccessToken.mockReset();
   host.createPythinkerHarness.mockImplementation(() => host.harness);
   host.showWarningMessage.mockReset();
   host.showWarningMessage.mockResolvedValue(undefined);
@@ -140,6 +147,59 @@ describe("Engine startup", () => {
 });
 
 describe("Webview RPC boundary (validates requests before host dispatch)", () => {
+  it("returns login status without a hosted account when no OAuth provider is configured", async () => {
+    const result = await bridge.handle({ id: "rpc-1", method: Methods.CheckLoginStatus }, "view-1");
+
+    expect(result).toEqual({ id: "rpc-1", result: { loggedIn: false } });
+    expect(host.executeCommand).toHaveBeenCalledWith("setContext", "pythinker.isLoggedIn", false);
+  });
+
+  it("recognizes a configured provider with a cached OAuth token", async () => {
+    const oauth = { key: "oauth/example" };
+    host.harness.getConfig.mockResolvedValue({ providers: { example: { oauth } } });
+    host.harness.auth.getCachedAccessToken.mockResolvedValue("test-token");
+
+    const result = await bridge.handle({ id: "rpc-1", method: Methods.CheckLoginStatus }, "view-1");
+
+    expect(result).toEqual({ id: "rpc-1", result: { loggedIn: true } });
+    expect(host.harness.auth.getCachedAccessToken).toHaveBeenCalledWith(oauth);
+    expect(host.executeCommand).toHaveBeenCalledWith("setContext", "pythinker.isLoggedIn", true);
+  });
+
+  it("reports failure when SDK logout leaves an OAuth provider signed in", async () => {
+    const oauth = { key: "oauth/example" };
+    host.harness.getConfig.mockResolvedValue({ providers: { example: { oauth } } });
+    host.harness.auth.getCachedAccessToken.mockResolvedValue("test-token");
+
+    const result = await bridge.handle({ id: "rpc-1", method: Methods.Logout }, "view-1");
+
+    expect(result).toEqual({
+      id: "rpc-1",
+      result: { success: false, error: expect.stringContaining("Model Providers") },
+    });
+    expect(host.harness.auth.logout).toHaveBeenCalledOnce();
+    expect(host.harness.setConfig).not.toHaveBeenCalled();
+    expect(host.executeCommand).toHaveBeenCalledWith("setContext", "pythinker.isLoggedIn", true);
+  });
+
+  it("reports success when SDK logout leaves no active OAuth session", async () => {
+    const oauth = { key: "oauth/example" };
+    host.harness.getConfig.mockResolvedValue({
+      providers: { example: { oauth }, "api-key": { apiKey: "test-key" } },
+    });
+    host.harness.auth.getCachedAccessToken.mockResolvedValue("test-token");
+    host.harness.auth.logout.mockImplementationOnce(async () => {
+      host.harness.auth.getCachedAccessToken.mockResolvedValue(undefined);
+      return { ok: true, providerName: "example" };
+    });
+
+    const result = await bridge.handle({ id: "rpc-1", method: Methods.Logout }, "view-1");
+
+    expect(result).toEqual({ id: "rpc-1", result: { success: true } });
+    expect(host.harness.setConfig).not.toHaveBeenCalled();
+    expect(host.executeCommand).toHaveBeenCalledWith("setContext", "pythinker.isLoggedIn", false);
+  });
+
   it("returns a readable error when the envelope is not a plain object", async () => {
     const result = await bridge.handle([], "view-1");
 

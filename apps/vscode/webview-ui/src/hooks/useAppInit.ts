@@ -88,12 +88,13 @@ export function useAppInit(): AppInitState {
   }, [setExtensionConfig, refresh]);
 
   useEffect(() => {
-    let cancelled = false;
+    let revision = 0;
 
     async function init() {
+      const currentRevision = ++revision;
       try {
         const workspace = await bridge.checkWorkspace();
-        if (cancelled) {
+        if (revision !== currentRevision) {
           return;
         }
 
@@ -108,7 +109,7 @@ export function useAppInit(): AppInitState {
           bridge.getExtensionConfig(),
           bridge.getSlashCommands(),
         ]);
-        if (cancelled) {
+        if (revision !== currentRevision) {
           return;
         }
 
@@ -116,7 +117,7 @@ export function useAppInit(): AppInitState {
         setWireSlashCommands(slashCommands);
 
         const [loginStatus, modelsConfig] = await Promise.all([bridge.checkLoginStatus(), bridge.getModels()]);
-        if (cancelled) {
+        if (revision !== currentRevision) {
           return;
         }
 
@@ -131,7 +132,7 @@ export function useAppInit(): AppInitState {
           modelsCount,
         });
       } catch (error) {
-        if (!cancelled) {
+        if (revision === currentRevision) {
           setState({
             status: "runtime-error",
             errorMessage: error instanceof Error ? error.message : "Failed to initialize",
@@ -141,11 +142,15 @@ export function useAppInit(): AppInitState {
       }
     }
 
+    const unsubscribeProviders = bridge.on(Events.ProvidersChanged, () => {
+      void init();
+    });
     void init();
     return () => {
-      cancelled = true;
+      revision += 1;
+      unsubscribeProviders();
     };
-  }, [initKey, initModels, setExtensionConfig, setWireSlashCommands, setIsLoggedIn]);
+  }, [initKey, initModels, setExtensionConfig, setWireSlashCommands, setIsLoggedIn, setWorkspaceRoot]);
 
   return { ...state, refresh };
 }

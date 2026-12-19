@@ -90,9 +90,9 @@ export function SessionList({ onClose }: SessionListProps) {
   const [pendingSession, setPendingSession] = useState<SessionInfo | null>(null);
 
   const queryClient = useQueryClient();
-  const { data: pythinkerSessions = NO_SESSIONS, isPending: loading } = useQuery({
+  const { data: pythinkerSessions = NO_SESSIONS, isPending: loading, error } = useQuery({
     queryKey: PYTHINKER_SESSIONS_KEY,
-    queryFn: () => bridge.getAllPythinkerSessions(),
+    queryFn: () => bridge.getAllSessions(),
   });
 
   const getWorkDirLabel = (sessionWorkDir: string): string | null => {
@@ -187,6 +187,8 @@ export function SessionList({ onClose }: SessionListProps) {
           <div className="p-1.5 space-y-1">
             {loading ? (
               <div className="px-3 py-8 text-center text-xs text-muted-foreground">Loading…</div>
+            ) : error !== null ? (
+              <div className="px-3 py-8 text-center text-xs text-destructive">Unable to load conversations: {error.message}</div>
             ) : filteredSessions.length === 0 ? (
               <div className="px-3 py-8 text-center text-xs text-muted-foreground">{searchQuery ? "No conversations found" : "No conversations yet"}</div>
             ) : (

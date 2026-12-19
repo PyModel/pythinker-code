@@ -44,20 +44,22 @@ function MenuItem({ onClick, disabled, danger, children }: { onClick: () => void
 export function ActionMenu({ className, onAuthAction }: ActionMenuProps) {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
-  const { openConfigHub, isLoggedIn, setIsLoggedIn, extensionConfig } = useSettingsStore();
+  const { setProvidersModalOpen, setMCPModalOpen, isLoggedIn, setIsLoggedIn, extensionConfig } = useSettingsStore();
 
   const handleOpenSettings = () => {
-    void bridge.openSettings();
+    void bridge.openSettings().catch((error: unknown) => {
+      toast.error(error instanceof Error ? error.message : String(error));
+    });
     setOpen(false);
   };
 
   const handleOpenProviders = () => {
-    openConfigHub("providers");
+    setProvidersModalOpen(true);
     setOpen(false);
   };
 
   const handleOpenMCPServers = () => {
-    openConfigHub("mcp");
+    setMCPModalOpen(true);
     setOpen(false);
   };
 
@@ -79,28 +81,30 @@ export function ActionMenu({ className, onAuthAction }: ActionMenuProps) {
   const handleAuthAction = async () => {
     setLoading(true);
     try {
-      if (isLoggedIn) {
-        await bridge.logout();
-        setIsLoggedIn(false);
-      } else {
-        const result = await bridge.login();
-        if (result.success) {
-          setIsLoggedIn(true);
-        } else {
-          toast.error(result.error ?? "Sign-in failed. Check the logs for details.");
-        }
+      const result = isLoggedIn ? await bridge.logout() : await bridge.login();
+      if (!result.success) {
+        toast.error(result.error ?? (isLoggedIn ? "Sign-out failed." : "Sign-in failed."));
+        return;
       }
+      setIsLoggedIn(!isLoggedIn);
+      onAuthAction?.();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error));
     } finally {
       setLoading(false);
       setOpen(false);
     }
-    onAuthAction?.();
   };
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="icon-xs" className={cn("text-muted-foreground", className)}>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          aria-label="Conversation actions"
+          className={cn("text-muted-foreground", className)}
+        >
           <IconSettings className="size-3.5" />
         </Button>
       </PopoverTrigger>
