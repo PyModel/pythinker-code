@@ -1,10 +1,12 @@
 // node/vscode_extension/webview-ui/src/App.tsx
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Header } from "./components/Header";
 import { ChatArea } from "./components/ChatArea";
 import { InputArea } from "./components/inputarea/InputArea";
-import { MCPServersModal } from "./components/confighub/MCPServersSection";
+import { MCPServersModal } from "./components/MCPServersModal";
+import { ProvidersSection } from "./components/confighub/ProvidersSection";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./components/ui/dialog";
 import { WorkDirModal } from "./components/WorkDirModal";
 import { ConfigErrorScreen } from "./components/ConfigErrorScreen";
 import { LoginScreen } from "./components/LoginScreen";
@@ -84,6 +86,8 @@ export default function App() {
   const { status, errorMessage, modelsCount, refresh } = useAppInit();
   const [skippedLogin, setSkippedLogin] = useState(false);
   const [showLogin, setShowLogin] = useState(false);
+  const providersModalOpen = useSettingsStore((state) => state.providersModalOpen);
+  const setProvidersModalOpen = useSettingsStore((state) => state.setProvidersModalOpen);
 
   const handleLoginSuccess = useCallback(() => {
     setShowLogin(false);
@@ -109,38 +113,45 @@ export default function App() {
 
   const resolution = resolveAppView({ status, modelsCount, skippedLogin, showLogin });
 
-  // Login screen: logged out and not skipped, or user chose login
-  if (resolution.view === "login") {
-    return (
-      <div className="flex flex-col h-screen text-foreground overflow-hidden">
-        <Header />
-        <LoginScreen onLoginSuccess={handleLoginSuccess} onSkip={handleSkip} />
-        <Toaster position="top-center" />
-      </div>
-    );
-  }
-
-  // Error/settings screens; no-models must keep a path back to login
-  if (resolution.view === "status") {
-    return (
-      <div className="flex flex-col h-screen text-foreground overflow-hidden">
-        <Header />
+  let content: ReactNode;
+  switch (resolution.view) {
+    case "login":
+      content = <LoginScreen onLoginSuccess={handleLoginSuccess} onSkip={handleSkip} />;
+      break;
+    case "status":
+      content = (
         <ConfigErrorScreen
           type={resolution.status}
           errorMessage={errorMessage}
           onRefresh={refresh}
           onBackToLogin={resolution.canGoToLogin ? handleShowLogin : undefined}
         />
-        <Toaster position="top-center" />
-      </div>
-    );
+      );
+      break;
+    case "main":
+      content = <MainContent onAuthAction={handleAuthAction} />;
+      break;
   }
 
-  // Normal state
   return (
     <div className="flex flex-col h-screen text-foreground overflow-hidden">
       <Header />
-      <MainContent onAuthAction={handleAuthAction} />
+      {content}
+      <Dialog
+        open={providersModalOpen}
+        onOpenChange={(open) => {
+          setProvidersModalOpen(open);
+          if (!open) setShowLogin(false);
+        }}
+      >
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Model Providers</DialogTitle>
+            <DialogDescription>Use the same providers in VS Code and the terminal.</DialogDescription>
+          </DialogHeader>
+          <ProvidersSection />
+        </DialogContent>
+      </Dialog>
       <Toaster position="top-center" />
     </div>
   );

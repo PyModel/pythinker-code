@@ -6,7 +6,9 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { StreamingConfirmDialog } from "./StreamingConfirmDialog";
 import { PythinkerLogo } from "./PythinkerLogo";
 import { SessionList } from "./SessionList";
-import { useChatStore, useSettingsStore } from "@/stores";
+import { bridge } from "@/services";
+import { useChatStore } from "@/stores";
+import { toast } from "@/components/ui/sonner";
 import { ChatStatus, TokenInfo } from "./ChatStatus";
 
 export function Header() {
@@ -14,7 +16,6 @@ export function Header() {
   const [showSessionInfo, setShowSessionInfo] = useState(false);
   const [showConfirmNew, setShowConfirmNew] = useState(false);
   const { startNewConversation, sessionId, messages, isStreaming } = useChatStore();
-  const { openConfigHub } = useSettingsStore();
 
   const handleNewSession = async () => {
     // If streaming, show confirmation dialog
@@ -71,7 +72,16 @@ export function Header() {
         >
           <IconPlus className="size-3.5" />
         </Button>
-        <Button variant="ghost" size="icon-xs" onClick={() => openConfigHub("settings")}>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          aria-label="Settings"
+          onClick={() => {
+            void bridge.openSettings().catch((error: unknown) => {
+              toast.error(error instanceof Error ? error.message : String(error));
+            });
+          }}
+        >
           <IconSettings className="size-3.5" />
         </Button>
       </div>

@@ -1,8 +1,7 @@
-import * as vscode from "vscode";
-
+import type { PythinkerHarness } from "@pymodel/pythinker-code-sdk";
 import { OAuthAccessDeniedError } from "@pymodel/pythinker-code-oauth";
 
-import { Events, Methods } from "../../shared/bridge";
+import { Methods } from "../../shared/bridge";
 import type { LoginResult } from "../../shared/legacy-sdk";
 import type { LoginStatus } from "../../shared/types";
 import { updateLoginContext } from "../utils/context";
@@ -15,13 +14,7 @@ export const authHandlers: Record<string, Handler<any, any>> = {
 
   [Methods.Login]: async (_, ctx): Promise<LoginResult> => {
     try {
-      await ctx.harness.auth.login(undefined, {
-        onDeviceCode: async (authorization) => {
-          const url = authorization.verificationUriComplete || authorization.verificationUri;
-          ctx.broadcast(Events.LoginUrl, { url }, ctx.webviewId);
-          await vscode.env.openExternal(vscode.Uri.parse(url));
-        },
-      });
+      await ctx.harness.auth.login();
       await updateLoginContext(ctx.harness);
       return { success: true };
     } catch (error) {
@@ -37,37 +30,26 @@ export const authHandlers: Record<string, Handler<any, any>> = {
     }
   },
 
-  [Methods.Logout]: async (_, ctx): Promise<LoginResult> => {
-    try {
-      await ctx.harness.auth.logout();
-      await updateLoginContext(ctx.harness);
-      return { success: true };
-    } catch (error) {
-      ctx.logError("Pythinker logout failed", error);
-      await updateLoginContext(ctx.harness).catch((statusError: unknown) => {
-        ctx.logError("Unable to refresh login status after a failed logout", statusError);
-      });
-      return {
-        success: false,
-        error: error instanceof Error ? error.message : String(error),
-      };
-    }
-  },
+  [Methods.Logout]: async (_, ctx) => performLogout(ctx.harness, ctx.logError),
 };
 
-
 export async function performLogout(
-  harness: { auth: { logout: () => Promise<unknown> } },
+  harness: PythinkerHarness,
   logError: (message: string, error?: unknown) => void,
 ): Promise<LoginResult> {
   try {
     await harness.auth.logout();
-    await updateLoginContext(harness as never);
+    if (await updateLoginContext(harness)) {
+      return {
+        success: false,
+        error: "An OAuth provider is still signed in. Open Model Providers from the conversation menu.",
+      };
+    }
     return { success: true };
   } catch (error) {
     logError("Pythinker logout failed", error);
     try {
-      await updateLoginContext(harness as never);
+      await updateLoginContext(harness);
     } catch (statusError) {
       logError("Unable to refresh login status after a failed logout", statusError);
     }

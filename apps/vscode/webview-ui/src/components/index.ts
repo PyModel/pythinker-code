@@ -10,7 +10,6 @@ export { PythinkerLogo } from "./PythinkerLogo";
 export { PythinkerMascot } from "./PythinkerMascot";
 export { ToolCallCard } from "./ToolRenderers";
 export { ApprovalDialog } from "./ApprovalDialog";
-export { ConfigHub } from "./confighub/ConfigHub";
 export { WorkDirModal } from "./WorkDirModal";
 export { ThinkingBlock } from "./ThinkingBlock";
 export { ComposerModeMenu } from "./ComposerModeMenu";

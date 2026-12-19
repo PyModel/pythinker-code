@@ -77,8 +77,7 @@ export function ProvidersSection() {
         />
       ) : (
         <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xs font-medium">Model Providers</h2>
+          <div className="flex justify-end">
             <Button variant="outline" size="sm" className="h-6 text-xs" onClick={() => setAddOpen(true)}>
               <IconPlus className="size-3 mr-1" />
               Add

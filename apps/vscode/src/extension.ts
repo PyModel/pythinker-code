@@ -7,7 +7,7 @@ import { onSettingsChange, VSCodeSettings } from "./config/vscode-settings";
 import { performLogout } from "./handlers/auth.handler";
 import { clearInputHistory } from "./handlers/workspace.handler";
 import { registerChatContext } from "./integrations/chat-context";
-import { defaultPermissionMode } from "./runtime/permission-mode";
+import { activateExtensionTelemetry, deactivateExtensionTelemetry } from "./telemetry";
 import { updateLoginContext } from "./utils/context";
 
 let outputChannel: vscode.OutputChannel | undefined;
@@ -55,7 +55,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       });
       if (changedKeys.includes("yoloMode")) {
         void provider
-          ?.setPermissionModeForActiveSessions(defaultPermissionMode(VSCodeSettings.yoloMode))
+          ?.setYoloModeForActiveSessions(VSCodeSettings.yoloMode)
           .catch((error) => logError("Unable to update session permission", error));
       }
     }), vscode.window.registerWebviewViewProvider("pythinker.webview", provider, {

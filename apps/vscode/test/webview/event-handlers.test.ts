@@ -3,13 +3,13 @@
  * parent tool call. Store-level event handling must attribute each agent's steps to that
  * agent alone, and per-agent status/lane derivation must reflect the wire protocol.
  * Wiring: the real Zustand chat store; the VS Code bridge is the only replaced boundary.
- * Run: pnpm exec vitest run --config apps/vscode/vitest.config.ts test/event-handlers.test.ts
+ * Run: pnpm exec vitest run --config apps/vscode/vitest.config.ts test/webview/event-handlers.test.ts
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { useChatStore } from "../webview-ui/src/stores/chat.store";
-import { useApprovalStore } from "../webview-ui/src/stores/approval.store";
-import { abandonedLanes, deriveWorkflowLanes, isLaneSettled } from "../webview-ui/src/lib/workflow-lanes";
-import type { UIStepItem } from "../webview-ui/src/stores/chat.store";
+import { useChatStore } from "@/stores/chat.store";
+import { useApprovalStore } from "@/stores/approval.store";
+import { abandonedLanes, deriveWorkflowLanes, isLaneSettled } from "@/lib/workflow-lanes";
+import type { UIStepItem } from "@/stores/chat.store";
 
 const boundary = vi.hoisted(() => ({
   saveConfig: vi.fn(),

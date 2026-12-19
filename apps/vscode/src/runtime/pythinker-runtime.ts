@@ -1,5 +1,6 @@
 import {
   createPythinkerHarness,
+  type PermissionMode,
   type PythinkerHarness,
   type Session,
   type SessionSummary,
@@ -16,6 +17,7 @@ import {
   withGlobalYoloMode,
   type LegacyApprovalFlags,
 } from "./legacy-approval";
+import type { PermissionModeTarget } from "./permission-mode";
 import { SessionRuntime } from "./session-runtime";
 import { areSameFsPath } from "../utils/fs-path";
 
@@ -50,6 +52,7 @@ export class PythinkerRuntime {
   private readonly log: PythinkerRuntimeOptions["log"];
   private readonly sessions = new Map<string, SessionRuntime>();
   private readonly sessionByView = new Map<string, string>();
+  private readonly pendingPermissionByView = new Map<string, PermissionMode>();
   private readonly viewChains = new Map<string, Promise<void>>();
   private closed = false;
 
@@ -84,6 +87,34 @@ export class PythinkerRuntime {
     return this.sessions.get(id);
   }
 
+  pendingPermissionTarget(webviewId: string, fallback: PermissionMode): PermissionModeTarget {
+    const readMode = () =>
+      this.getSessionForView(webviewId)?.permissionMode ??
+      this.pendingPermissionByView.get(webviewId) ??
+      fallback;
+    return {
+      get permissionMode() {
+        return readMode();
+      },
+      setPermissionMode: (mode) =>
+        this.serializeView(webviewId, async () => {
+          this.ensureOpen();
+          const session = this.getSessionForView(webviewId);
+          if (session !== undefined) await session.setPermissionMode(mode);
+          else this.pendingPermissionByView.set(webviewId, mode);
+        }),
+      togglePermissionMode: (mode) =>
+        this.serializeView(webviewId, async () => {
+          this.ensureOpen();
+          const session = this.getSessionForView(webviewId);
+          if (session !== undefined) return session.togglePermissionMode(mode);
+          const next = readMode() === mode ? "manual" : mode;
+          this.pendingPermissionByView.set(webviewId, next);
+          return next;
+        }),
+    };
+  }
+
   async openSession(options: OpenSessionOptions): Promise<SessionRuntime> {
     return this.serializeView(options.webviewId, () => this.openSessionInner(options));
   }
@@ -103,13 +134,15 @@ export class PythinkerRuntime {
       return current;
     }
 
+    const pendingMode = this.pendingPermissionByView.get(options.webviewId);
     let runtime = requestedId === undefined ? undefined : this.sessions.get(requestedId);
     if (runtime !== undefined) {
       assertSessionWorkDir(runtime.session, options.workDir);
       await applySessionSettings(runtime.session, options, runtime.legacyApprovalFlags);
+      if (pendingMode !== undefined) await runtime.setPermissionMode(pendingMode);
       await this.detachViewInner(options.webviewId);
     } else {
-      const defaultApproval: LegacyApprovalFlags = { yolo: options.yoloMode, afk: false };
+      const defaultApproval = approvalForPendingMode(pendingMode, { yolo: options.yoloMode, afk: false });
       const session =
         requestedId === undefined
           ? await this.harness.createSession({
@@ -125,7 +158,10 @@ export class PythinkerRuntime {
         const storedApproval = readLegacyApprovalFlags(session.summary?.metadata);
         const restoredApproval =
           storedApproval ?? (await this.readMigratedLegacyApproval(session)) ?? defaultApproval;
-        const approval = withGlobalYoloMode(restoredApproval, options.yoloMode);
+        const approval = approvalForPendingMode(
+          pendingMode,
+          withGlobalYoloMode(restoredApproval, options.yoloMode),
+        );
         if (storedApproval === undefined || flagsDiffer(storedApproval, approval)) {
           await session.updateMetadata(legacyApprovalMetadata(approval));
         }
@@ -142,6 +178,7 @@ export class PythinkerRuntime {
 
     runtime.subscribe(options.webviewId);
     this.sessionByView.set(options.webviewId, runtime.id);
+    this.pendingPermissionByView.delete(options.webviewId);
     await runtime.announceStatus(options.webviewId);
     return runtime;
   }
@@ -168,6 +205,7 @@ export class PythinkerRuntime {
       return existing;
     }
     await this.detachViewInner(webviewId);
+    const pendingMode = this.pendingPermissionByView.get(webviewId);
     let runtime = existing ?? this.sessions.get(session.id);
     if (runtime === undefined) {
       try {
@@ -176,7 +214,10 @@ export class PythinkerRuntime {
           storedApproval ??
           (await this.readMigratedLegacyApproval(session)) ??
           { yolo: defaultYoloMode, afk: false };
-        const approval = withGlobalYoloMode(restoredApproval, defaultYoloMode);
+        const approval = approvalForPendingMode(
+          pendingMode,
+          withGlobalYoloMode(restoredApproval, defaultYoloMode),
+        );
         if (storedApproval === undefined || flagsDiffer(storedApproval, approval)) {
           await session.updateMetadata(legacyApprovalMetadata(approval));
         }
@@ -190,15 +231,21 @@ export class PythinkerRuntime {
         });
         throw error;
       }
+    } else if (pendingMode !== undefined) {
+      await runtime.setPermissionMode(pendingMode);
     }
     runtime.subscribe(webviewId);
     this.sessionByView.set(webviewId, runtime.id);
+    this.pendingPermissionByView.delete(webviewId);
     await runtime.announceStatus(webviewId);
     return runtime;
   }
 
   async detachView(webviewId: string): Promise<void> {
-    return this.serializeView(webviewId, () => this.detachViewInner(webviewId));
+    return this.serializeView(webviewId, async () => {
+      this.pendingPermissionByView.delete(webviewId);
+      await this.detachViewInner(webviewId);
+    });
   }
 
   private async detachViewInner(webviewId: string): Promise<void> {
@@ -261,6 +308,7 @@ export class PythinkerRuntime {
     await Promise.all([...this.sessions.values()].map((session) => session.close()));
     this.sessions.clear();
     this.sessionByView.clear();
+    this.pendingPermissionByView.clear();
     await this.harness.close();
   }
 
@@ -291,6 +339,13 @@ export class PythinkerRuntime {
   private ensureOpen(): void {
     if (this.closed) throw new Error("Pythinker runtime is closed.");
   }
+}
+
+function approvalForPendingMode(
+  mode: PermissionMode | undefined,
+  fallback: LegacyApprovalFlags,
+): LegacyApprovalFlags {
+  return mode === undefined ? fallback : { yolo: mode === "yolo", afk: mode === "auto" };
 }
 
 async function applySessionSettings(

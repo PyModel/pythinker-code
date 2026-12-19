@@ -161,6 +161,7 @@ interface SettingsState {
   thinkingEffort: string;
   extensionConfig: ExtensionConfig;
   mcpModalOpen: boolean;
+  providersModalOpen: boolean;
   workDirModalOpen: boolean;
   currentWorkDir: string | null;
   workspaceRoot: string | null;
@@ -180,6 +181,7 @@ interface SettingsState {
   selectThinkingEffort: (effort: string) => void;
   setExtensionConfig: (config: ExtensionConfig) => void;
   setMCPModalOpen: (open: boolean) => void;
+  setProvidersModalOpen: (open: boolean) => void;
   setWorkDirModalOpen: (open: boolean) => void;
   setCurrentWorkDir: (workDir: string | null) => void;
   setWorkspaceRoot: (root: string | null) => void;
@@ -194,6 +196,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   thinkingEffort: "off",
   extensionConfig: DEFAULT_EXTENSION_CONFIG,
   mcpModalOpen: false,
+  providersModalOpen: false,
   workDirModalOpen: false,
   currentWorkDir: null,
   workspaceRoot: null,
@@ -306,6 +309,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   setExtensionConfig: (extensionConfig) => set({ extensionConfig }),
 
   setMCPModalOpen: (mcpModalOpen) => set({ mcpModalOpen }),
+  setProvidersModalOpen: (providersModalOpen) => set({ providersModalOpen }),
 
   setWorkDirModalOpen: (workDirModalOpen) => set({ workDirModalOpen }),
 

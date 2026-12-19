@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import type { PermissionMode, PythinkerHarness } from "@pymodel/pythinker-code-sdk";
+import type { PythinkerHarness } from "@pymodel/pythinker-code-sdk";
 import { Events } from "../shared/bridge";
 import { BridgeHandler } from "./bridge-handler";
 
@@ -171,8 +171,8 @@ export class PythinkerWebviewProvider implements vscode.WebviewViewProvider {
     return this.bridgeHandler.getBaselineContent(sessionId, filePath);
   }
 
-  async setPermissionModeForActiveSessions(mode: PermissionMode): Promise<void> {
-    await this.bridgeHandler.runtime.setPermissionModeForActiveSessions(mode);
+  async setYoloModeForActiveSessions(enabled: boolean): Promise<void> {
+    await this.bridgeHandler.runtime.setYoloModeForActiveSessions(enabled);
   }
 
   private getHtml(webviewId: string, webview: vscode.Webview): string {

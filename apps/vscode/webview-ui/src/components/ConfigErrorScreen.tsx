@@ -66,7 +66,7 @@ function NoModelsContent({ onRefresh, onBackToLogin }: Pick<Props, "onRefresh" |
           <span className="text-sm font-medium">Model setup required</span>
         </div>
         <p className="text-xs text-muted-foreground">
-          Sign in with an account, or configure a provider and model in your shared Pythinker Code <code className="bg-muted px-1 rounded">config.toml</code>.
+          Configure a provider and model in your shared Pythinker Code <code className="bg-muted px-1 rounded">config.toml</code>.
         </p>
       </div>
 
@@ -84,7 +84,7 @@ function NoModelsContent({ onRefresh, onBackToLogin }: Pick<Props, "onRefresh" |
         {onBackToLogin && (
           <Button onClick={onBackToLogin} variant="ghost" size="sm" className="gap-1 text-muted-foreground">
             <IconArrowLeft className="size-3" />
-            Back to sign in
+            Back to model setup
           </Button>
         )}
         {onRefresh && (
